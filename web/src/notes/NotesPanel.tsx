@@ -1,9 +1,11 @@
 // 오른쪽 패널 '메모' 탭: 새 메모 입력 칸, 상태별 목록, 반영됨·닫기·다시 열기·답·지우기.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ANCHOR_LABEL, type NoteStatus } from '../../../src/notes';
 import type { NoteView, NotesState } from './useNotes';
 import { NoteIcon } from './ReadNoteButton';
 import { usePersistent } from '../prefs';
+import type { AiState } from '../ai/useAi';
+import { NoteAiSlot } from '../ai/Candidates';
 
 type Filter = NoteStatus | '전체';
 const FILTERS: Filter[] = ['열림', '반영됨', '닫힘', '전체'];
@@ -13,9 +15,13 @@ interface Props {
   current?: string;
   onJump: (file: string, line: number) => void;
   onOpenFile: (file: string, line: number) => void;
+  /** AI 연결(ai/): 열린 메모 고르기 칸과 카드 안 후보 */
+  ai?: AiState;
+  /** 메모 탭 위쪽 AI 막대. 지금 보이는 열린 메모를 받는다('모두 고르기' 대상) */
+  aiBar?: (visibleOpen: NoteView[]) => ReactNode;
 }
 
-export function NotesPanel({ state, current, onJump, onOpenFile }: Props) {
+export function NotesPanel({ state, current, onJump, onOpenFile, ai, aiBar }: Props) {
   const { data, notes, counts, draft, focusId } = state;
   const [filter, setFilter] = usePersistent<Filter>('ss.notes.filter', '열림');
   const [onlyFile, setOnlyFile] = usePersistent('ss.notes.onlyFile', false);
@@ -36,6 +42,7 @@ export function NotesPanel({ state, current, onJump, onOpenFile }: Props) {
 
   return (
     <>
+      {aiBar?.(shown.filter((n) => n.status === '열림'))}
       <div className="seg sm">
         {FILTERS.map((f) => (
           <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
@@ -58,7 +65,7 @@ export function NotesPanel({ state, current, onJump, onOpenFile }: Props) {
 
       <div className="list" ref={listRef}>
         {draft && <Composer state={state} />}
-        {shown.map((n) => <NoteCard key={n.id} n={n} state={state} focused={n.id === focusId} onJump={onJump} />)}
+        {shown.map((n) => <NoteCard key={n.id} n={n} state={state} focused={n.id === focusId} onJump={onJump} ai={ai} />)}
         {!draft && shown.length === 0 && (
           <div className="notes-empty">
             <NoteIcon size={20} />
@@ -98,7 +105,7 @@ function Composer({ state }: { state: NotesState }) {
   );
 }
 
-function NoteCard({ n, state, focused, onJump }: { n: NoteView; state: NotesState; focused: boolean; onJump: (file: string, line: number) => void }) {
+function NoteCard({ n, state, focused, onJump, ai }: { n: NoteView; state: NotesState; focused: boolean; onJump: (file: string, line: number) => void; ai?: AiState }) {
   const { send, busy, setFocusId } = state;
   const [mode, setMode] = useState<'reply' | 'edit' | 'delete'>();
   const [text, setText] = useState('');
@@ -112,9 +119,13 @@ function NoteCard({ n, state, focused, onJump }: { n: NoteView; state: NotesStat
     if (ok) { setMode(undefined); setText(''); }
   };
   return (
-    <div className={`note-card ${focused ? 'focused' : ''} st-${n.status}`} data-note={n.id}
+    <div className={`note-card ${focused ? 'focused' : ''} st-${n.status} ${ai?.suggestions.has(n.id) ? 'has-ai' : ''} ${ai?.selected.has(n.id) ? 'picked' : ''}`} data-note={n.id}
       onClick={() => { setFocusId(n.id); if (!r.missingFile) onJump(n.file, r.line); }} title={r.missingFile ? '파일이 없습니다' : '눌러서 그 줄로 가기'}>
       <div className="note-head">
+        {ai && n.status === '열림' && (
+          <input type="checkbox" className="note-pick" checked={ai.selected.has(n.id)} aria-label={`이 메모를 AI 에게 보낼 것으로 고르기 (${n.id})`}
+            onClick={(e) => e.stopPropagation()} onChange={() => ai.toggle(n.id)} />
+        )}
         <span className={`note-pill st-${n.status}`}>{n.status}</span>
         <span className="note-where"><b>{n.node ?? n.file.split('/').pop()}</b>{n.file.split('/').pop()}:{r.line}</span>
         <span className="grow" />
@@ -147,6 +158,7 @@ function NoteCard({ n, state, focused, onJump }: { n: NoteView; state: NotesStat
         </div>
       )}
       <div className="note-meta">{n.author ?? '쓴 사람 모름'} · {n.createdAt}</div>
+      {ai && <NoteAiSlot ai={ai} n={n} focused={focused} />}
 
       {/* 단추를 눌러도 줄로 가지 않게 */}
       <div className="note-actions" onClick={(e) => e.stopPropagation()}>

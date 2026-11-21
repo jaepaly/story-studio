@@ -29,6 +29,15 @@ const PATHS = {
   chevronLeft: <path d="m15 6-6 6 6 6" />,
   star: <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9Z" />,
   dot: <circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" />,
+  // AI 연결(ai/)
+  sparkle: <><path d="M12 3.5 13.8 9a2 2 0 0 0 1.2 1.2l5.5 1.8-5.5 1.8a2 2 0 0 0-1.2 1.2L12 20.5 10.2 15A2 2 0 0 0 9 13.8L3.5 12 9 10.2A2 2 0 0 0 10.2 9Z" /><path d="M19 3v3M17.5 4.5h3" /></>,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V6a2 2 0 0 1 2-2h8" /></>,
+  stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
+  terminal: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m7 9 3 3-3 3M13 15h4" /></>,
+  undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></>,
+  refresh: <><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8" /><path d="M4 3v5h5" /><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16" /><path d="M20 21v-5h-5" /></>,
+  send: <><path d="M4 12 20 4l-6 16-3-7Z" /><path d="m11 13 9-9" /></>,
+  chevronDown: <path d="m6 9 6 6 6-6" />,
   logo: <><path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4Z" /><path d="M9 9h6M9 13h4" /></>,
 } satisfies Record<string, ReactElement>;
 
