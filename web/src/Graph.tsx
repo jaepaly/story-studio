@@ -14,7 +14,7 @@ import { parseYarn } from '../../src/yarn/parse';
 import type { YarnFile } from '../../src/yarn/ast';
 import type { EdgeInfo, NodeSummary, SpokenLine } from '../../src/summary';
 import {
-  appendNode, collectFile, endJump, findOrders, insertLink, jumpPlace, nodePosition, orderAfter, orderEndAfter, removeLines,
+  appendNode, collectFile, endJump, findOrders, insertLink, jumpPlace, nodePosition, orderAfter, orderEndAfter, removeLines, removeNode,
   rewriteOrder, setPositions, suggestTitle, type JumpPlace, type NewLink, type OrderInfo, type Point,
 } from '../../src/yarn/structure';
 import { checkNodeTitle } from '../../src/rename';
@@ -151,7 +151,8 @@ type Dialog =
   | { kind: 'replace'; from: string; link: NewLink; existing: string }
   | { kind: 'delete'; edge: JumpEdge; place: JumpPlace }
   | { kind: 'deleteOrder'; order: string; stage: string }
-  | { kind: 'arrange' };
+  | { kind: 'arrange' }
+  | { kind: 'deleteNode'; title: string };
 interface ConnectMenu { x: number; y: number; from: string; to: string; step: 'menu' | 'option' }
 interface Toast { text: string; error?: boolean; id: number }
 
@@ -558,7 +559,9 @@ function GraphInner({ root, data, theme, buffers, current, onOpen, onEdit }: Pro
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       const sel = edges.find((x) => x.selected);
-      if (sel) { e.preventDefault(); askDelete(sel); }
+      if (sel) { e.preventDefault(); askDelete(sel); return; }
+      const node = rf.getNodes().find((x) => x.selected && model.byTitle.has(x.id));
+      if (node) { e.preventDefault(); setDialog({ kind: 'deleteNode', title: node.id }); }
     }
   };
   useEffect(() => {
@@ -655,7 +658,7 @@ function GraphInner({ root, data, theme, buffers, current, onOpen, onEdit }: Pro
       )}
 
       <div className="graph-hint" aria-hidden="true">
-        빈 곳 두 번 누르기: 새 노드 · 노드 아래 점을 끌어 놓기: 잇기 · 선 고르고 <kbd>Delete</kbd>: 지우기 · 노드 두 번 누르기: 쓰기 화면
+        빈 곳 두 번 누르기: 새 노드 · 노드 아래 점을 끌어 놓기: 잇기 · 선·노드 고르고 <kbd>Delete</kbd>: 지우기 · <kbd>Ctrl+Z</kbd>: 되돌리기 · 노드 두 번 누르기: 쓰기 화면
       </div>
 
       {menu && (
@@ -698,6 +701,26 @@ function GraphInner({ root, data, theme, buffers, current, onOpen, onEdit }: Pro
             actions={[{ label: '순서에서 빼기', danger: true, run: async () => { if (await applyOrder(o, o.sequence.filter((t) => t !== dialog.stage), o.end, `판 순서에서 ${dialog.stage} 빼기`)) setDialog(undefined); } }]}>
             <p><b>{dialog.stage}</b> 를 판 순서에서 뺍니다. 앞 판이 그다음 판으로 바로 넘어갑니다.</p>
             <p className="muted">{o.node} 노드의 <code>{'<<if>>'}</code> 사슬만 고칩니다. 판 파일과 끝의 <code>{`<<set ${o.variable} = …>>`}</code> 은 그대로 둡니다. 다시 넣으려면 오른쪽 '판 순서' 에서 넣기를 누르세요.</p>
+          </GDialog>
+        );
+      })()}
+      {dialog?.kind === 'deleteNode' && (() => {
+        const t = dialog.title;
+        const s = model.byTitle.get(t);
+        const yn = s ? model.fileByPath.get(s.file)?.nodes.find((x) => x.title === t) : undefined;
+        const refs = model.edges.filter((e) => e.to === t && e.from !== t);
+        const del = async () => {
+          if (!s || !yn) return;
+          if (await run(`노드 ${t} 지움`, [{ path: s.file, change: (text) => {
+            const cur = parseYarn(text, s.file).nodes.find((x) => x.title === t);
+            return cur ? removeNode(text, cur) : text;
+          } }])) setDialog(undefined);
+        };
+        return (
+          <GDialog title={`${t} 노드를 지울까요?`} onClose={() => setDialog(undefined)}
+            actions={[{ label: '지우기', danger: true, run: del }]}>
+            <p>노드 안의 줄 {yn ? yn.endLine - yn.line + 1 : 0}줄이 함께 지워집니다. Ctrl+Z 로 되돌릴 수 있습니다.</p>
+            {refs.length > 0 && <p className="muted">이 노드로 넘어오는 곳이 {refs.length}곳 있습니다({[...new Set(refs.map((r) => r.from))].slice(0, 5).join(', ')}). 지우면 그 줄은 '없는 노드' 오류가 됩니다.</p>}
           </GDialog>
         );
       })()}

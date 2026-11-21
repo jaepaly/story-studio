@@ -328,3 +328,10 @@ body.bk-dragging, body.bk-dragging * { cursor: grabbing !important; user-select:
 .bk-opt > .bk-inner > .bk-list > .bk-slot-empty:not(.drop) { border-color: transparent; min-height: 24px; padding: 0 4px; }
 .bk-opt > .bk-inner > .bk-list > .bk-slot-empty:not(.drop) .bk-add { opacity: .5; }
 .bk-opt:hover > .bk-inner > .bk-list > .bk-slot-empty .bk-add, .bk-slot-empty .bk-add:focus-visible { opacity: 1; }
+
+/* 노드 지우기·되돌리기 단추 */
+.bk-del-node { opacity: .55; transition: opacity .12s; }
+.bk-node-head:hover .bk-del-node, .bk-del-node:focus-visible { opacity: 1; }
+.bk-del-node:hover { color: var(--error, #c0392b); }
+.bk-undo { display: inline-flex; align-items: center; gap: 4px; }
+.bk-undo:disabled { opacity: .4; cursor: default; }

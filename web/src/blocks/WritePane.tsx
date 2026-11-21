@@ -44,6 +44,8 @@ export interface WritePaneProps {
   onRename?: (title: string) => void;
   onOpenNode?: (title: string) => void;
   onAddNote?: (line: number) => void;
+  /** 이 노드로 넘어오는 곳(노드 지우기 경고) */
+  incoming?: (title: string) => { from: string; line: number }[];
 }
 
 export function WritePane(p: WritePaneProps) {
@@ -71,7 +73,7 @@ export function WritePane(p: WritePaneProps) {
     <div className="bk-split">
       <BlockEditor path={p.path} source={p.source} saved={p.saved} assist={p.assist} diagnostics={p.diagnostics} notes={p.notes}
         onChange={p.onChange} onSave={p.onSave} onSelect={setSel} target={target}
-        onRename={p.onRename} onOpenNode={p.onOpenNode} onAddNote={p.onAddNote} />
+        onRename={p.onRename} onOpenNode={p.onOpenNode} onAddNote={p.onAddNote} incoming={p.incoming} />
       {side && (sideOpen
         ? <>
             <PaneResizer width={sideW} onResize={setSideW} />

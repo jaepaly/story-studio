@@ -14,7 +14,8 @@ import {
 import {
   changedLines, commandArgsProblem, commandNameProblem, deleteLines, getLine, makeCommand, replaceLine, setCommand, splitLine, splitSpeaker,
 } from '../../../src/yarn/lineEdit';
-import { appendNode, suggestTitle } from '../../../src/yarn/structure';
+import { appendNode, removeNode, suggestTitle } from '../../../src/yarn/structure';
+import { Confirm } from '../ai/AiBar';
 import { BUILTIN_COMMANDS, type AssistContext } from '../assist/context';
 import { composing } from '../assist/Picker';
 import { ReadNoteButton, type ReadNotes } from '../notes/ReadNoteButton';
@@ -43,6 +44,8 @@ export interface BlockEditorProps {
   /** 이 파일에 없는 노드로 가기 */
   onOpenNode?: (title: string) => void;
   onAddNote?: (line: number) => void;
+  /** 이 노드로 넘어오는 곳(노드 지우기 경고) */
+  incoming?: (title: string) => { from: string; line: number }[];
 }
 
 // ---------------- 되돌리기 기록 ----------------
@@ -93,6 +96,7 @@ interface Ed {
   goNode: (title: string) => void;
   createNode: (title: string, focusNew?: boolean) => string | undefined;
   onRename?: (title: string) => void;
+  askDeleteNode: (title: string) => void;
   addNote?: (line: number) => void;
   lastSpeaker: (before: number) => string | undefined;
 }
@@ -126,6 +130,7 @@ export function BlockEditor(props: BlockEditorProps) {
   const seen = useRef(source);
   if (source !== seen.current) { seen.current = source; srcRef.current = source; }
 
+  const [askDel, setAskDel] = useState<string>();
   const [pending, setPendingState] = useState<Pending>();
   const pendingRef = useRef<Pending | undefined>(undefined);
   const setPending = (p: Pending | undefined) => { pendingRef.current = p; setPendingState(p); };
@@ -595,7 +600,7 @@ export function BlockEditor(props: BlockEditorProps) {
     setPendingSpeaker: (speaker) => { const p = pendingRef.current; if (p) setPending({ ...p, speaker }); },
     setMenu: (id) => { setMenu(id); if (id) setDraft(undefined); },
     pickInsert, setDraft: (d) => { setDraft(d); tick(); }, remove, move, nav, enterAfter, startDrag, toggleFold, goNode, createNode,
-    onRename: props.onRename, addNote: props.onAddNote, lastSpeaker,
+    onRename: props.onRename, addNote: props.onAddNote, lastSpeaker, askDeleteNode: (title) => setAskDel(title),
   };
 
   // ---- 단축키: 되돌리기·저장·메모 ----
@@ -636,13 +641,32 @@ export function BlockEditor(props: BlockEditorProps) {
           </span>
           {status && <span className="bk-status" role="status">{status.text}</span>}
           <span className="grow" />
-          <button type="button" className="icon-btn tiny" onClick={() => history('undo')} disabled={!h?.undo.length} title="되돌리기 (Ctrl+Z)" aria-label="되돌리기"><UndoGlyph /></button>
-          <button type="button" className="icon-btn tiny" onClick={() => history('redo')} disabled={!h?.redo.length} title="다시 하기 (Ctrl+Shift+Z)" aria-label="다시 하기"><UndoGlyph flip /></button>
+          <button type="button" className="bk-mini bk-undo" onClick={() => history('undo')} disabled={!h?.undo.length} title="되돌리기 (Ctrl+Z)"><UndoGlyph />되돌리기</button>
+          <button type="button" className="bk-mini bk-undo" onClick={() => history('redo')} disabled={!h?.redo.length} title="다시 하기 (Ctrl+Shift+Z)"><UndoGlyph flip />다시 하기</button>
         </div>
         <div className="bk-page">
           {doc.nodes.map((n, i) => <NodeSection key={n.key} node={n} index={i} />)}
           {doc.nodes.length === 0 && <p className="bk-empty-file">아직 노드가 없습니다. 아래에서 첫 노드를 만들어 보세요.</p>}
           <NewNodeRow />
+          {askDel && (() => {
+            const n = doc.nodes.find((x) => x.title === askDel);
+            const refs = (props.incoming?.(askDel) ?? []).filter((r) => r.from !== askDel);
+            return (
+              <Confirm title={`${askDel} 노드를 지울까요?`} confirm="지우기" danger onClose={() => setAskDel(undefined)}
+                onConfirm={() => {
+                  setAskDel(undefined);
+                  if (!n) return;
+                  apply(removeNode(srcRef.current, n), { status: `노드 ${askDel} 를 지웠습니다. 되돌리려면 Ctrl+Z 또는 위쪽 '되돌리기'.` });
+                }}>
+                <p>노드 안의 줄 {n ? n.endLine - n.line + 1 : 0}줄이 함께 지워집니다. 저장 전에는 되돌리기로 살릴 수 있고, 저장한 뒤에도 판에서 되살릴 수 있습니다.</p>
+                {refs.length > 0 && (
+                  <div className="ai-note err">
+                    <span>이 노드로 넘어오는 곳이 {refs.length}곳 있습니다({[...new Set(refs.map((r) => r.from))].slice(0, 5).join(', ')}{refs.length > 5 ? ' …' : ''}). 지우면 그 줄은 '없는 노드' 오류가 됩니다.</span>
+                  </div>
+                )}
+              </Confirm>
+            );
+          })()}
         </div>
       </div>
     </EdCtx.Provider>
@@ -673,6 +697,9 @@ function NodeSection({ node, index }: { node: NodeBlocks; index: number }) {
             <PenGlyph />이름
           </button>
         )}
+        <button type="button" className="bk-mini ghost bk-del-node" onClick={() => ed.askDeleteNode(node.title)} title="이 노드 지우기(Ctrl+Z 로 되돌림)" aria-label={`${node.title} 노드 지우기`}>
+          지우기
+        </button>
         {shown.map((h) => <span key={h.key} className="chip">{h.key}: {h.value}</span>)}
         <Mark ds={ds} />
         <span className="grow" />

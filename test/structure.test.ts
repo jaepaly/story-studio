@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseYarn } from '../src/yarn/parse.js';
-import {
+import { removeNode,
   appendNode, endJump, findOrders, insertLink, jumpPlace, onlyPositionsChanged, orderAfter, orderEndAfter,
   parsePosition, removeLines, rewriteOrder, setPositions, suggestTitle,
 } from '../src/yarn/structure.js';
@@ -279,5 +279,21 @@ describe('판 순서 노드', () => {
     const out = rewriteOrder(ORDER, o!, ['판65', '판72'], o!.end);
     expect(out).toContain('<<if $지난_판 == 0>>\n    <<jump 판65>>\n<<elseif $지난_판 == 65>>\n    <<jump 판72>>\n<<elseif $지난_판 == 72>>\n    <<jump 닫는_장면>>');
     expect(stage(72, true)).toContain('<<set $지난_판 = 72>>');
+  });
+});
+
+describe('노드 지우기', () => {
+  const src = ['// 머리 주석', 'title: 가', 'position: 1,2', '---', '대사 하나', '===', '', 'title: 나', '---', '<<jump 가>>', '===', '', 'title: 다', '---', '끝', '==='].join('\n');
+  const node = (t: string) => parseYarn(src, 'a.yarn').nodes.find((n) => n.title === t)!;
+  it('가운데 노드: 노드와 뒤 빈 줄만 지운다', () => {
+    expect(removeNode(src, node('나'))).toBe(['// 머리 주석', 'title: 가', 'position: 1,2', '---', '대사 하나', '===', '', 'title: 다', '---', '끝', '==='].join('\n'));
+  });
+  it('첫 노드: 머리글(position)까지, 파일 머리 주석은 남긴다', () => {
+    expect(removeNode(src, node('가')).split('\n').slice(0, 3)).toEqual(['// 머리 주석', 'title: 나', '---']);
+  });
+  it('마지막 노드: 앞 빈 줄을 지운다, CRLF 유지', () => {
+    const crlf = src.replace(/\n/gu, '\r\n');
+    const n = parseYarn(crlf, 'a.yarn').nodes.find((x) => x.title === '다')!;
+    expect(removeNode(crlf, n)).toBe(['// 머리 주석', 'title: 가', 'position: 1,2', '---', '대사 하나', '===', '', 'title: 나', '---', '<<jump 가>>', '==='].join('\r\n'));
   });
 });

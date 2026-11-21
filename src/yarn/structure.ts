@@ -533,3 +533,18 @@ export function rewriteOrder(text: string, info: Pick<OrderInfo, 'node' | 'varia
   lines.splice(ifIdx, endif - ifIdx, ...out);
   return lines.join(eol);
 }
+
+// ---------------- 6. 노드 지우기 ----------------
+
+/**
+ * 노드 하나(머리글 첫 줄 ~ ===)를 지운다. 바로 뒤 빈 줄 하나도 함께 지워 노드 사이 간격을 지킨다
+ * (뒤가 파일 끝이면 앞 빈 줄 하나). 다른 줄은 건드리지 않는다.
+ */
+export function removeNode(text: string, node: Pick<YarnNode, 'line' | 'headers' | 'endLine'>): string {
+  const { lines } = splitText(text);
+  let from = Math.min(node.line, ...node.headers.map((h) => h.line));
+  let to = node.endLine;
+  if (to < lines.length && lines[to]!.trim() === '') to++;
+  else if (from > 1 && lines[from - 2]!.trim() === '') from--;
+  return removeLines(text, from, to);
+}

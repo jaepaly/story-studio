@@ -703,7 +703,8 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                   ? <WritePane key={buf.path} mode={writeMode} path={buf.path} source={buf.content} saved={buf.saved} diagnostics={fileDiags} assist={assist}
                       notes={readNotes} editorExtra={editorExtra} jump={jump}
                       onChange={(v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } }))}
-                      onSave={() => save(buf.path)} onRename={setRenameFrom} onOpenNode={jumpToNode} onAddNote={notesUi.addAt} />
+                      onSave={() => save(buf.path)} onRename={setRenameFrom} onOpenNode={jumpToNode} onAddNote={notesUi.addAt}
+                      incoming={(t) => data.edges.filter((e) => e.to === t)} />
                   : <Editor docKey={buf.path} value={buf.content} kind="text" diagnostics={fileDiags}
                       onChange={(v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } }))}
                       onSave={() => save(buf.path)} jump={jump} extra={editorExtra} assist={assist} />}
