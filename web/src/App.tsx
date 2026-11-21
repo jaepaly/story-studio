@@ -6,6 +6,7 @@ import { Editor } from './Editor';
 import { ReadView } from './ReadView';
 import { Graph } from './Graph';
 import { DiffView } from './DiffView';
+import { Play } from './Play';
 import { fmtDate, speakerColor } from './util';
 
 /** content·saved 는 줄바꿈을 \n 으로 맞춘 글. 저장할 때 원래 줄바꿈(eol)으로 되돌린다. */
@@ -28,7 +29,7 @@ function quickHash(s: string) {
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
   return h.toString(36);
 }
-type Main = '쓰기' | '읽기' | '흐름도' | '비교';
+type Main = '쓰기' | '읽기' | '흐름도' | '비교' | '플레이';
 type Side = '대사' | '인물' | '판';
 interface Notice { kind: 'conflict' | 'external' | 'error' | 'ok'; text: string; path?: string; theirs?: { content: string; hash: string } }
 
@@ -119,7 +120,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
       await loadFile(path);
       setCurrent(path);
       if (view) setMain(view);
-      else setMain((m) => (m === '흐름도' || m === '비교' ? '쓰기' : m));
+      else setMain((m) => (m === '흐름도' || m === '비교' || m === '플레이' ? '쓰기' : m));
       if (line) setJump({ line, nonce: Date.now() });
     } catch (e) { setNotice({ kind: 'error', text: (e as Error).message }); }
   }, [loadFile]);
@@ -321,7 +322,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
 
         <main>
           <div className="tabs main-tabs">
-            {(['쓰기', '읽기', '흐름도', '비교'] as Main[]).map((m) => (
+            {(['쓰기', '읽기', '흐름도', '비교', '플레이'] as Main[]).map((m) => (
               <button key={m} className={main === m ? 'on' : ''} onClick={() => (m === '비교' ? showDiff(diffFrom) : setMain(m))}>{m}</button>
             ))}
             <span className="grow" />
@@ -346,6 +347,8 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
           {main === '비교' && (diff
             ? <DiffView diff={diff} onOpen={(f, l) => open(f, l, '쓰기')} />
             : <p className="muted pad">저장한 판이 없습니다. 왼쪽 '판' 에서 판을 저장하세요.</p>)}
+          {/* 늘 붙여 두어 다른 탭에 다녀와도 플레이 기록이 남는다(안 보일 때는 아무것도 그리지 않음) */}
+          <Play root={root} data={data} buffers={buffers} current={current} active={main === '플레이'} onOpen={(f, l) => open(f, l, '쓰기')} />
         </main>
 
         <aside className="checks">
