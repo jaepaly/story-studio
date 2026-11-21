@@ -9,6 +9,7 @@ import { DiffView } from './DiffView';
 import { QuickOpen, buildQuickItems } from './QuickOpen';
 import { Icon, type IconName } from './icons';
 import { THEME_LABEL, usePersistent, useCursor, useTheme } from './prefs';
+import { Play } from './Play';
 import { fmtDate, speakerColor } from './util';
 
 /** content·saved 는 줄바꿈을 \n 으로 맞춘 글. 저장할 때 원래 줄바꿈(eol)으로 되돌린다. */
@@ -31,7 +32,7 @@ function quickHash(s: string) {
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
   return h.toString(36);
 }
-type Main = '쓰기' | '읽기' | '흐름도' | '비교';
+type Main = '쓰기' | '읽기' | '흐름도' | '비교' | '플레이';
 type Side = '대사' | '인물' | '판';
 interface Notice { kind: 'conflict' | 'external' | 'error' | 'ok'; text: string; path?: string; theirs?: { content: string; hash: string }; id?: number }
 
@@ -41,6 +42,7 @@ const MAIN_TABS: { id: Main; icon: IconName; hint: string }[] = [
   { id: '읽기', icon: 'book', hint: '대본처럼 읽기' },
   { id: '흐름도', icon: 'graph', hint: '노드 연결 보기' },
   { id: '비교', icon: 'diff', hint: '기준판 대비 바뀐 줄' },
+  { id: '플레이', icon: 'play', hint: '선택지를 골라 가며 대사 돌려 보기' },
 ];
 const SIDE_TABS: { id: Side; icon: IconName }[] = [
   { id: '대사', icon: 'file' }, { id: '인물', icon: 'user' }, { id: '판', icon: 'layers' },
@@ -208,7 +210,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
       await loadFile(path);
       setCurrent(path);
       if (view) setMain(view);
-      else setMain((m) => (m === '흐름도' || m === '비교' ? '쓰기' : m));
+      else setMain((m) => (m === '흐름도' || m === '비교' || m === '플레이' ? '쓰기' : m));
       if (line) setJump({ line, nonce: Date.now() });
     } catch (e) { setNotice({ kind: 'error', text: (e as Error).message }); }
   }, [loadFile, setNotice]);
@@ -556,6 +558,8 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                 action={<button className="primary" onClick={() => { setSideOpen(true); setSide('판'); }}><Icon name="layers" size={14} />판 저장하러 가기</button>}>
                 지금 원고를 판으로 저장해 두면, 그 뒤로 바뀐 줄을 노드마다 볼 수 있습니다.
               </EmptyState>)}
+          {/* 늘 붙여 두어 다른 탭에 다녀와도 플레이 기록이 남는다(안 보일 때는 아무것도 그리지 않음) */}
+          <Play root={root} data={data} buffers={buffers} current={current} active={main === '플레이'} onOpen={(f, l) => open(f, l, '쓰기')} />
         </main>
 
         {checksOpen && <>

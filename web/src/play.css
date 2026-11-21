@@ -1,0 +1,44 @@
+/* 플레이(미리 돌려 보기) 화면 */
+.play { display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; }
+.play-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #e3e6ea; background: #fff; }
+.play-bar select { font: inherit; padding: 3px 6px; border: 1px solid #c9ced6; border-radius: 6px; }
+.play-check { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.play-check input { flex: none; }
+.play-note { padding: 4px 12px; background: #f1f5ff; border-bottom: 1px solid #e3e6ea; }
+.play-body { flex: 1; display: grid; grid-template-columns: 1fr 260px; min-height: 0; }
+.play-log { overflow: auto; padding: 16px 24px 48px; }
+.play-vars { overflow: auto; padding: 12px; border-left: 1px solid #e3e6ea; background: #fff; }
+.play-vars h4 { margin: 8px 0 4px; font-size: 13px; }
+.play-vars p { margin: 4px 0 8px; }
+
+.play-line { display: flex; gap: 10px; padding: 5px 8px; border-radius: 6px; cursor: pointer; line-height: 1.6; }
+.play-line:hover, .play-cmd-text:hover, .play-error:hover { background: #eef2f7; }
+.play-who { flex: none; min-width: 6em; font-weight: 600; }
+.play-say { white-space: pre-wrap; }
+.play-narration { color: #4b5563; font-style: italic; }
+
+.play-cmd { display: flex; gap: 8px; align-items: center; padding: 3px 8px; margin: 2px 0; font-size: 12px; color: #6b7280; }
+.play-cmd-text { cursor: pointer; border-radius: 4px; padding: 1px 4px; }
+.play-cmd.unknown { color: #8a5a00; }
+
+.play-options { margin: 8px 0 8px 8px; padding-left: 10px; border-left: 3px solid #c9d6ea; display: flex; flex-direction: column; gap: 4px; }
+.play-option { display: flex; gap: 8px; align-items: center; }
+.play-option button { text-align: left; padding: 6px 12px; }
+.play-option button:not(:disabled) { border-color: #8aa6d6; }
+.play-option.picked .play-option-done { font-weight: 600; color: #1d4ed8; }
+.play-option.faded { opacity: .45; }
+.play-key { display: inline-block; min-width: 1.4em; margin-right: 6px; font-size: 11px; color: #6b7280; }
+.play-cond { color: #8a5a00; }
+.play-src { cursor: pointer; color: #6b7280; padding: 0 4px; }
+.play-src:hover { color: #1d4ed8; }
+
+.play-error { color: #b42318; background: #fde2e2; border-radius: 6px; padding: 5px 8px; margin: 4px 0; cursor: pointer; font-size: 13px; }
+.play-end { color: #6b7280; text-align: center; margin: 16px 0; }
+.play-next { margin: 10px 8px; }
+
+.play-var-input { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.play-var-name { font-family: Consolas, monospace; font-size: 12px; color: #0b6e99; }
+.play-var-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.play-var-table td { padding: 3px 4px; border-bottom: 1px solid #f0f1f3; vertical-align: top; word-break: break-all; }
+.play-val-str { color: #2e7d32; }
+.play-val { color: #7a2fb5; }
