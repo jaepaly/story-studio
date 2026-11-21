@@ -48,7 +48,8 @@ export function TextField({ value, placeholder, label, className = '', onEdit, o
       <textarea ref={inputRef} data-f={field} className="bk-tf-input" value={local} rows={1} spellCheck={false}
         aria-label={label} placeholder={placeholder} title={readOnlyHint}
         onChange={(e) => { const v = e.target.value.replace(/[\r\n]+/gu, ' '); set(v); onEdit(v); }}
-        onKeyDown={(e) => onKey?.(e, local)}
+        // 한글 조합 중의 Enter·Backspace 는 입력기 몫이다(여기서 받으면 마지막 글자가 겹치거나 사라진다)
+        onKeyDown={(e) => { if (composing(e)) return; onKey?.(e, local); }}
         onBlur={(e) => onBlur?.(local, e)} />
     </span>
   );

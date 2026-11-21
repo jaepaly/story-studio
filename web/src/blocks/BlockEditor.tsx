@@ -1023,7 +1023,12 @@ function LineRow({ b }: { b: LineBlock }) {
   return (
     <Shell k={b.key} line={b.line} className={`bk-line ${b.speaker ? '' : 'narration'}`} who={who} dragLabel={summary(b)} del="이 줄 지우기" pending={pending}
       onBlurOut={(to) => {
-        if (ed.isPending(b.key)) ed.cancelPending(to);
+        if (ed.isPending(b.key)) {
+          // 친 글이 남아 있으면 버리지 않고 넣는다(쓴 대사를 소리 없이 잃지 않게)
+          const typed = normText(textRef.current?.value ?? '');
+          if (typed) ed.editText(b.key, b.line, b.speaker, typed);
+          else ed.cancelPending(to);
+        }
         else if (!normText(textRef.current?.value ?? b.text)) ed.remove(b.key, false);
       }}
       tools={!pending && (
