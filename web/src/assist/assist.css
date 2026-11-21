@@ -1,0 +1,135 @@
+/* 쓰기 도움: 삽입 단추 줄, 고르기 목록, 문법 도움말, 커서 줄 설명, 이름 바꾸기. 색은 styles.css 의 변수를 쓴다. */
+
+.assist-col { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.assist-col > .editor { min-height: 0; }
+
+/* ---- 삽입 단추 줄 ---- */
+.assist-bar {
+  display: flex; align-items: center; gap: 2px; flex-wrap: wrap;
+  padding: 4px var(--sp-3); background: var(--surface-2); border-bottom: 1px solid var(--border);
+  flex-shrink: 0; position: relative; z-index: 20;
+}
+.assist-slot { position: relative; display: inline-flex; }
+.assist-btn {
+  border: 1px solid transparent; background: transparent; color: var(--text-2);
+  padding: 3px 9px; font-size: var(--fs-xs); border-radius: var(--r-md); gap: 5px; position: relative;
+}
+.assist-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: var(--border); }
+.assist-btn.on { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+.assist-glyph { display: inline-block; min-width: 12px; text-align: center; color: var(--text-3); font-weight: 700; }
+.assist-btn.on .assist-glyph, .assist-btn:hover .assist-glyph { color: var(--accent); }
+
+/* 단추 설명 말풍선 (마우스를 올리거나 Tab 으로 가면) */
+.assist-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+  width: max-content; max-width: 280px; white-space: normal; text-align: left;
+  padding: 7px 10px; border-radius: var(--r-md);
+  background: var(--text); color: var(--surface); font-size: var(--fs-xs); font-weight: 400; line-height: 1.55;
+  box-shadow: var(--shadow-md); pointer-events: none;
+  opacity: 0; transform: translateY(-2px); transition: opacity .12s var(--ease) 0s, transform .12s var(--ease) 0s;
+}
+.assist-btn.help[data-tip]::after { left: auto; right: 0; }
+.assist-btn[data-tip]:hover::after, .assist-btn[data-tip]:focus-visible::after { opacity: 1; transform: none; transition-delay: .35s; }
+.assist-btn.on[data-tip]::after { display: none; }
+
+/* ---- 펼침 상자 공통 ---- */
+.assist-pop {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 70;
+  background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-lg); padding: var(--sp-2); animation: fade .12s ease;
+}
+.assist-pop-title { font-weight: 600; font-size: var(--fs-sm); padding: 2px 4px 6px; }
+.assist-pop-hint { font-size: var(--fs-xs); color: var(--text-3); padding: 0 4px 6px; line-height: 1.5; }
+
+.assist-picker { width: 280px; display: flex; flex-direction: column; }
+.assist-picker input { flex: none; padding: 6px 9px; font-size: var(--fs-sm); }
+.assist-pick-list { max-height: 260px; overflow: auto; margin-top: 6px; }
+.assist-pick-item { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: var(--r-md); cursor: pointer; font-size: var(--fs-sm); }
+.assist-pick-item.on { background: var(--accent-soft); }
+.assist-pick-item.new .assist-pick-label { color: var(--accent-text); font-weight: 600; }
+.assist-pick-label { flex-shrink: 0; }
+.assist-pick-detail { color: var(--text-3); font-size: var(--fs-xs); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assist-pick-empty, .assist-pick-error { padding: 8px; font-size: var(--fs-xs); color: var(--text-3); line-height: 1.5; }
+.assist-pick-error { color: var(--danger); }
+
+/* ---- 문법 도움말 ---- */
+.assist-help { left: auto; right: 0; width: min(520px, 80vw); max-height: 70vh; overflow: auto; padding: var(--sp-3); }
+.assist-help-head { display: flex; align-items: center; justify-content: space-between; }
+.assist-help-list { margin: 4px 0 0; }
+.assist-help-row { display: grid; grid-template-columns: 92px 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.assist-help-row dt { font-weight: 600; font-size: var(--fs-sm); color: var(--text-2); }
+.assist-help-row dd { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); color: var(--text-3); line-height: 1.55; }
+.assist-help-code { display: block; white-space: pre-wrap; font-size: var(--fs-xs); line-height: 1.6; color: var(--text); padding: 5px 8px; }
+.assist-help-foot { border-top: 1px solid var(--border); padding-top: 8px; font-size: var(--fs-xs); color: var(--text-3); line-height: 1.8; }
+
+/* ---- 커서 줄 설명 (편집기 안 말풍선) ---- */
+.assist-col .cm-editor .cm-tooltip.cm-tooltip-above:has(.assist-linehelp),
+.assist-col .cm-editor .cm-tooltip:has(> .assist-linehelp) { border: none; background: transparent; box-shadow: none; }
+.assist-linehelp {
+  position: relative; max-width: min(560px, 70vw); padding: 6px 28px 6px 8px;
+  background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-md);
+  font-family: var(--font-ui); font-size: var(--fs-sm); line-height: 1.5; margin-left: 8px;
+}
+.assist-linehelp-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 3px 0; }
+.assist-linehelp-row + .assist-linehelp-row { border-top: 1px dashed var(--border); }
+.assist-linehelp-tag { font-size: var(--fs-2xs); font-weight: 700; padding: 1px 6px; border-radius: var(--r-pill); background: var(--sunken); color: var(--text-2); }
+.assist-linehelp-row.error .assist-linehelp-tag { background: var(--danger-soft); color: var(--danger); }
+.assist-linehelp-row.warning .assist-linehelp-tag { background: var(--warning-soft); color: var(--warning); }
+.assist-linehelp-msg { flex: 1 1 260px; color: var(--text); }
+.assist-linehelp-actions { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.assist-linehelp-actions button, .assist-col .cm-editor .cm-diagnosticAction {
+  font: inherit; font-size: var(--fs-xs); padding: 2px 8px; margin: 0; border-radius: var(--r-sm);
+  background: var(--accent-soft); color: var(--accent-text); border: 1px solid transparent; cursor: pointer;
+}
+.assist-linehelp-actions button:hover, .assist-col .cm-editor .cm-diagnosticAction:hover { background: var(--accent); color: var(--on-accent); }
+.assist-linehelp-close {
+  position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; padding: 0; justify-content: center;
+  border: none; background: transparent; color: var(--text-3); font-size: 15px; line-height: 1;
+}
+.assist-linehelp-close:hover { color: var(--text); background: var(--hover); }
+
+/* 점검 밑줄에 마우스를 올렸을 때 뜨는 기본 설명도 읽기 좋게 */
+.assist-col .cm-editor .cm-tooltip-lint { max-width: min(520px, 70vw); padding: 2px 0; }
+.assist-col .cm-editor .cm-diagnostic { font-family: var(--font-ui); font-size: var(--fs-sm); line-height: 1.55; white-space: pre-wrap; padding: 6px 10px 6px 12px; }
+.assist-col .cm-editor .cm-diagnosticAction { margin-left: 6px; margin-top: 4px; }
+
+/* 자동 완성 목록 */
+.assist-col .cm-editor .cm-tooltip.cm-tooltip-autocomplete { padding: 3px; border-radius: var(--r-md); }
+.assist-col .cm-editor .cm-tooltip-autocomplete > ul { font-family: var(--font-ui); font-size: var(--fs-sm); max-height: 16em; min-width: 200px; }
+.assist-col .cm-editor .cm-tooltip-autocomplete > ul > li { padding: 3px 10px 3px 8px; border-radius: var(--r-sm); line-height: 1.6; }
+.assist-col .cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected] { background: var(--accent-soft); color: var(--text); }
+.assist-col .cm-editor .cm-completionDetail { margin-left: 10px; color: var(--text-3); font-style: normal; font-size: var(--fs-xs); }
+.assist-col .cm-editor .cm-completionMatchedText { text-decoration: none; color: var(--accent-text); font-weight: 700; }
+.assist-col .cm-editor .cm-completionInfo { font-family: var(--font-ui); font-size: var(--fs-xs); line-height: 1.55; max-width: 280px; padding: 6px 9px; }
+.assist-col .cm-editor .cm-snippetField { background: var(--accent-soft); border-bottom: 1px dashed var(--accent); }
+
+/* ---- 이름 바꾸기 ---- */
+.assist-dialog {
+  width: min(620px, 92vw); max-height: 76vh; display: flex; flex-direction: column; gap: var(--sp-2);
+  background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-lg);
+  padding: var(--sp-4); animation: fade .12s ease;
+}
+.assist-dialog-head { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-lg); }
+.assist-dialog-hint { margin: 0; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.6; }
+.assist-dialog input { flex: none; }
+.assist-dialog-check { font-size: var(--fs-xs); color: var(--success); }
+.assist-dialog-check.bad { color: var(--danger); }
+.assist-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-2); }
+.assist-dialog-err { margin: 0; border-radius: var(--r-md); }
+.assist-preview { overflow: auto; min-height: 60px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); }
+.assist-preview-row { padding: 6px 10px; border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.6; }
+.assist-preview-row:last-child { border-bottom: none; }
+.assist-preview-where { color: var(--text-3); font-family: var(--font-ui); }
+.assist-preview-before { color: var(--diff-del-strong); background: var(--diff-del); padding: 0 6px; border-radius: 3px; }
+.assist-preview-before::before { content: '− '; }
+.assist-preview-after { color: var(--diff-add-strong); background: var(--diff-add); padding: 0 6px; border-radius: 3px; margin-top: 2px; }
+.assist-preview-after::before { content: '+ '; }
+
+.assist-menu {
+  position: fixed; z-index: 120; min-width: 180px; padding: 4px;
+  background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--r-md); box-shadow: var(--shadow-lg);
+}
+.assist-menu-title { font-size: var(--fs-2xs); color: var(--text-3); padding: 4px 8px; }
+.assist-menu button { width: 100%; border: none; background: transparent; justify-content: flex-start; padding: 6px 8px; }
+.assist-menu button:hover { background: var(--accent-soft); }
