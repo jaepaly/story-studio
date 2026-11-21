@@ -9,6 +9,11 @@ import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { tags as t } from '@lezer/highlight';
 import type { Diagnostic } from '../../src/yarn/ast';
 import { setCursor } from './prefs';
+// 쓰기 도움(자동 완성·삽입 단추·고치기 단추)
+import { assistExtensions, quickFixes, type AssistContext } from './assist/extension';
+import { EMPTY_CONTEXT } from './assist/context';
+import { AssistToolbar } from './assist/Toolbar';
+import './assist/assist.css';
 
 interface YState { body: boolean; cmd: boolean; expr: number }
 
@@ -110,15 +115,20 @@ export interface EditorProps {
   docKey: string;
   /** 바깥에서 붙이는 확장(줄 메모 표시 등). 바뀌면 다시 끼운다 */
   extra?: Extension;
+  /** .yarn 자동 완성·삽입 단추에 쓰는 프로젝트 정보 */
+  assist?: AssistContext;
 }
 
-export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKey, extra }: EditorProps) {
+export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKey, extra, assist }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
   const cbs = useRef({ onChange, onSave });
   cbs.current = { onChange, onSave };
   const lang = useRef(new Compartment());
   const extraSlot = useRef(new Compartment());
+  const assistRef = useRef(assist ?? EMPTY_CONTEXT);
+  assistRef.current = assist ?? EMPTY_CONTEXT;
+  const getAssist = useRef(() => assistRef.current).current;
 
   useEffect(() => {
     const v = new EditorView({
@@ -134,6 +144,7 @@ export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKe
           ]),
           lang.current.of(kind === 'yarn' ? [yarnLang, syntaxHighlighting(yarnStyle)] : []),
           extraSlot.current.of(extra ?? []),
+          kind === 'yarn' ? assistExtensions(getAssist) : [],
           EditorView.updateListener.of((u) => {
             if (u.docChanged) cbs.current.onChange(u.state.doc.toString());
             if (u.docChanged || u.selectionSet) reportCursor(u.view);
@@ -164,7 +175,7 @@ export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKe
       .filter((d) => d.line >= 1 && d.line <= doc.lines)
       .map((d) => {
         const ln = doc.line(d.line);
-        return { from: ln.from, to: Math.max(ln.from, ln.to), severity: d.severity, message: d.message };
+        return { from: ln.from, to: Math.max(ln.from, ln.to), severity: d.severity, message: d.message, actions: kind === 'yarn' ? quickFixes(d, getAssist) : undefined };
       });
     v.dispatch(setDiagnostics(v.state, ds));
   }, [diagnostics, value]);
@@ -182,5 +193,10 @@ export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKe
     v.focus();
   }, [jump?.nonce]);
 
-  return <div className="editor" ref={host} />;
+  return (
+    <div className="assist-col">
+      {kind === 'yarn' && <AssistToolbar getView={() => view.current} ctx={assist ?? EMPTY_CONTEXT} />}
+      <div className="editor" ref={host} />
+    </div>
+  );
 }

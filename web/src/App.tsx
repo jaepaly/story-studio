@@ -13,6 +13,9 @@ import { Play } from './Play';
 import { fmtDate, speakerColor } from './util';
 import { useNotesUi, NotesPanel, RightTabs, NoteHereButton } from './notes';
 import { ExportButton, ExportDialog } from './ExportDialog';
+// 쓰기 도움: 자동 완성용 프로젝트 정보, 노드 이름 바꾸기
+import { useAssistContext } from './assist/context';
+import { NodeMenu, RenameDialog, RenameNodeButton, type RenamedFile } from './assist/Rename';
 
 /** content·saved 는 줄바꿈을 \n 으로 맞춘 글. 저장할 때 원래 줄바꿈(eol)으로 되돌린다. */
 interface Buffer { path: string; content: string; saved: string; hash: string; eol: string }
@@ -343,6 +346,20 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
   const fileDiags = useMemo(() => diagnostics.filter((d) => d.file === current), [diagnostics, current]);
   const parsed = useMemo(() => (buf && buf.path.endsWith('.yarn') ? parseYarn(buf.content, buf.path) : undefined), [buf?.content, buf?.path]);
   const quickItems = useMemo(() => (data ? buildQuickItems(data) : []), [data]);
+  // ---- 쓰기 도움 ----
+  const assist = useAssistContext(root, data, buffers);
+  const [renameFrom, setRenameFrom] = useState<string>();
+  const [nodeMenu, setNodeMenu] = useState<{ x: number; y: number; title: string }>();
+  /** 이름 바꾸기로 저장한 파일: 열린 버퍼도 저장된 새 글로 맞춘다 */
+  const applyRenamed = useCallback((files: RenamedFile[], to: string) => {
+    const next = { ...bufRef.current };
+    for (const f of files) if (next[f.path]) next[f.path] = { ...next[f.path]!, content: f.content, saved: f.content, hash: f.hash };
+    bufRef.current = next;
+    setBuffers(next);
+    setActiveNode((a) => (a === renameFrom ? to : a));
+    setNotice({ kind: 'ok', text: `노드 이름을 ${to} 로 바꾸고 파일 ${files.length}개를 저장했습니다.` });
+    reload();
+  }, [renameFrom, reload, setNotice]);
   const counts = { error: 0, warning: 0, info: 0 };
   for (const d of diagnostics) counts[d.severity]++;
   const dirtyPaths = new Set(Object.values(buffers).filter((b) => b.content !== b.saved).map((b) => b.path));
@@ -479,7 +496,8 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                       const err = diagnostics.filter((d) => d.node === t && d.severity === 'error').length;
                       const warn = diagnostics.filter((d) => d.node === t && d.severity === 'warning').length;
                       return (
-                        <div key={t} className={`node-name ${activeNode === t && current === f.path ? 'on' : ''}`} onClick={() => { if (n) { setActiveNode(t); open(f.path, n.line); } }} title={`${t} · ${n?.line ?? ''}줄`}>
+                        <div key={t} className={`node-name ${activeNode === t && current === f.path ? 'on' : ''}`} onClick={() => { if (n) { setActiveNode(t); open(f.path, n.line); } }} title={`${t} · ${n?.line ?? ''}줄 · 오른쪽 단추: 이름 바꾸기`}
+                          onContextMenu={(e) => { e.preventDefault(); setNodeMenu({ x: e.clientX, y: e.clientY, title: t }); }}>
                           {starts.has(t) ? <Icon name="play" size={10} className="start-ic" /> : <span className="node-bullet" />}
                           <span className="ellipsis">{t}</span>
                           {err > 0 && <span className="badge error">{err}</span>}
@@ -535,6 +553,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                 : <span className="save-state"><Icon name="check" size={12} />저장됨</span>}
               <span className="grow" />
               {main === '쓰기' && <NoteHereButton onAdd={notesUi.addAt} />}
+              {main === '쓰기' && <RenameNodeButton parsed={parsed} onRename={setRenameFrom} />}
               {main === '쓰기' && <button className="ghost small" onClick={() => setMain('읽기')} disabled={!buf.path.endsWith('.yarn')} title="이 파일을 대본처럼 읽기 (Alt+2)"><Icon name="book" size={14} />읽기로</button>}
               {main === '읽기' && <button className="ghost small" onClick={() => setMain('쓰기')} title="쓰기 화면 (Alt+1)"><Icon name="pen" size={14} />쓰기로</button>}
               <button className={isDirty ? 'primary small' : 'small'} disabled={!isDirty || saving} onClick={() => save(buf.path)} title="저장 (Ctrl+S)">
@@ -547,7 +566,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
             ? <div className="split">
                 <Editor docKey={buf.path} value={buf.content} kind={buf.path.endsWith('.yarn') ? 'yarn' : 'text'} diagnostics={fileDiags}
                   onChange={(v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } }))}
-                  onSave={() => save(buf.path)} jump={jump} extra={notesUi.editorExtra} />
+                  onSave={() => save(buf.path)} jump={jump} extra={notesUi.editorExtra} assist={assist} />
                 {charInfo && buf.path === charInfo.file && <CharacterLines data={data} name={charInfo.이름} onOpen={(f, l) => open(f, l, '쓰기')} />}
               </div>
             : <EmptyState icon="pen" title="어디부터 쓸까요?"
@@ -622,6 +641,9 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
 
       {exporting && <ExportDialog root={root} data={data} current={current} activeNode={activeNode} onClose={() => setExporting(false)}
         overrides={Object.fromEntries(Object.values(buffers).filter((b) => b.content !== b.saved).map((b) => [b.path, b.content]))} />}
+      {nodeMenu && <NodeMenu {...nodeMenu} onRename={() => setRenameFrom(nodeMenu.title)} onClose={() => setNodeMenu(undefined)} />}
+      {renameFrom && <RenameDialog root={root} from={renameFrom} data={data} buffers={buffers}
+        onClose={() => setRenameFrom(undefined)} onApplied={applyRenamed} />}
 
       {quick && <QuickOpen items={quickItems} onClose={() => setQuick(false)}
         onPick={(it) => { if (it.kind === 'character') setCharacter(it.label); if (it.kind === 'node') setActiveNode(it.label); open(it.file, it.line, it.kind === 'node' && main === '읽기' ? '읽기' : '쓰기'); }} />}
