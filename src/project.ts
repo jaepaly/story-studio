@@ -27,6 +27,8 @@ export interface ProjectConfig {
   판보관?: string;
   /** 줄 메모(수정 요청) 파일. 프로젝트와 함께 커밋한다 */
   메모?: string;
+  /** AI 연결(src/ai). 모델: claude 모델(기본 sonnet), codex모델: codex 모델(비우면 codex 설정 그대로) */
+  AI?: { 모델?: string; codex모델?: string };
 }
 
 export interface Character {
@@ -73,6 +75,7 @@ export function loadConfig(root: string): ProjectConfig {
     태그: raw.태그,
     판보관: raw.판보관 ?? '.story-studio/판',
     메모: raw.메모 ?? '메모.md',
+    AI: raw.AI && typeof raw.AI === 'object' ? raw.AI : undefined,
   };
 }
 

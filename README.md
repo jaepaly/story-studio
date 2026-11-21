@@ -41,7 +41,23 @@ npm run build
 - 메모는 줄 번호가 아니라 **그 줄의 글**로 붙는다. 위에 줄이 늘어도 같은 노드 안에서 다시 찾고, 글이 고쳐졌으면 가장 비슷한 줄을 찾아 **전/후**를 보여 준다. 비슷한 줄도 없으면 '위치 잃음'으로 표시하고 가장 가까운 줄을 가리킨다.
 - '다시 열기' 를 하면 지금 줄 글이 새 기준이 된다.
 
-### 에이전트에게 수정 맡기기
+### AI 에게 맡기기
+
+메모를 고른 뒤 세 가지 중 하나로 보낸다. 이 PC에 깔린 Claude Code(`claude`)나 Codex(`codex`)를 앱이 직접 부른다(로그인은 각 도구에서 미리 해 둔다). 둘 다 없으면 **복사** 단추로 지시문만 받아 아무 대화창에 붙여 넣는다.
+
+| 방식 | 하는 일 | 원고 | 한 번 비용(실측, 메모 1개) |
+|---|---|---|---|
+| 제안 받기 | 메모마다 후보 2~3줄. 고른 후보만 앱이 넣는다(줄 끝 `#line:` 태그·들여쓰기·CRLF 는 원래 줄 것을 유지) | 앱이 바꿈 | claude sonnet 약 2,800 토큰·5초·$0.01 / codex 약 25,000 토큰·11초 |
+| 맡기기 | 분기 추가처럼 큰 수정. 보내기 직전 판("AI 보내기 전 HH:mm")을 저장하고 AI 가 파일을 직접 고친다. 끝나면 바뀐 파일과 메모와 상관없는 곳을 보여 주고, 메모에 AI 답을 달아 '반영됨'으로 바꾼다. 파일 또는 노드 하나만 그 판으로 되돌릴 수 있다 | AI 가 바꿈 | claude 약 18,000 토큰·7초·$0.03 / codex 약 78,000 토큰·20초 |
+| 이어 하기 | Orca 탭(없으면 새 터미널 창)에 에이전트를 띄워 길게 주고받는다. 지시문은 임시 파일로 넘긴다 | 사람과 AI | 대화 길이만큼 |
+
+- 한 프로젝트에 AI 작업은 한 번에 하나. 진행 패널에서 취소할 수 있다. 시간 제한: 제안 3분, 맡기기 20분.
+- 같은 대화를 이어 물을 수 있다("더 짧게" 등). 같은 에이전트일 때만.
+- claude 는 전역 설정·스킬·MCP 를 싣지 않는 가벼운 옵션으로 부른다(안 그러면 한 번에 수십만 토큰이 든다). 맡기기에서 쓸 수 있는 도구는 Read·Edit·Write·Glob·Grep 뿐이다(명령 실행 없음). codex 는 `~/.codex/config.toml` 의 모델만 따르고 플러그인·MCP 는 싣지 않는다. 제안은 읽기 전용, 맡기기는 프로젝트 폴더 안 쓰기만 허락한다.
+- 모델 바꾸기: `story-studio.json` 에 `"AI": { "모델": "opus", "codex모델": "gpt-…" }` (기본: claude 는 sonnet, codex 는 codex 설정).
+- 설치 조건: Claude Code 2.1 이상(`--json-schema`·`--setting-sources` 가 있는 판), Codex CLI 0.171 이상(`exec --output-schema`·`--ignore-user-config`), 이어 하기는 Orca 1.4 이상(없으면 Windows 터미널·명령 창). 화면이 판과 옵션을 확인해 쓸 수 없으면 복사 방식으로 넘어간다.
+
+#### 대화창에 직접 붙여 넣을 때
 
 1. 읽으면서 고칠 줄마다 메모를 남긴다.
 2. Claude Code·Codex 에게 이렇게 말한다: **"`node bin/story-studio.mjs 메모 <프로젝트 폴더>` 를 읽고 반영해 줘. 고친 메모마다 `메모 반영 <id> "무엇을 바꿨는지"` 를 실행해."**
@@ -147,4 +163,4 @@ npm run typecheck
 npm run dev         # 화면 개발 서버 (서버는 따로: node bin/story-studio.mjs 열기)
 ```
 
-구조: `src/yarn` 파서 → `src/checks.ts` 점검 → `src/versions.ts` 판 → `src/notes*.ts` 줄 메모 → `src/server.ts` 로컬 서버 → `web/` 화면(React, CodeMirror, React Flow).
+구조: `src/yarn` 파서 → `src/checks.ts` 점검 → `src/versions.ts` 판 → `src/notes*.ts` 줄 메모 → `src/ai` AI 연결(약속은 `src/ai/types.ts`) → `src/server.ts` 로컬 서버 → `web/` 화면(React, CodeMirror, React Flow).

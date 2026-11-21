@@ -53,6 +53,14 @@ export function saveVersion(project: Project, label = ''): VersionInfo {
   return info;
 }
 
+/** 판에 들어 있는 파일 하나의 내용. 판이나 파일이 없으면 undefined */
+export function readVersionFile(project: Project, id: string, file: string): string | undefined {
+  const v = listVersions(project).find((x) => x.id === id);
+  if (!v || !v.files.includes(file)) return undefined;
+  const abs = path.join(storeDir(project), id, 'files', file);
+  return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : undefined;
+}
+
 export function listVersions(project: Project): VersionInfo[] {
   const dir = storeDir(project);
   if (!fs.existsSync(dir)) return [];

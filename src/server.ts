@@ -11,6 +11,7 @@ import { hashText, summarize } from './summary.js';
 import { parseYarn } from './yarn/parse.js';
 import { diffVersions, getBaseline, listVersions, saveVersion, setBaseline } from './versions.js';
 import { exportRoutes } from './export/routes.js';
+import { aiRoutes } from './ai/routes.js';
 import { findProjects, pickFolder, type FoundProject } from './discover.js';
 
 let discoverCache: { at: number; list: Promise<FoundProject[]> } | undefined;
@@ -225,6 +226,8 @@ const routes: Record<string, Handler> = {
   },
   // ---- 내보내기 (src/export) ----
   ...exportRoutes({ projectRoot, inside, HttpError }),
+  // ---- AI 연결 (src/ai). /api/ai/stream 은 SSE 라 처리 함수가 직접 응답한다 ----
+  ...aiRoutes({ projectRoot, inside, HttpError }),
 };
 
 function notesCall<T>(f: () => T): T {

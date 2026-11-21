@@ -2,7 +2,7 @@
 
 import type { Diagnostic, LineText, Stmt, YarnNode } from './yarn/ast.js';
 import { variablesIn, walk } from './yarn/parse.js';
-import type { Project } from './project.js';
+import type { Character, Project } from './project.js';
 
 /** Yarn Spinner for Unity 에 기본으로 있는 명령 */
 const BUILTIN_COMMANDS = new Set(['wait', 'stop']);
@@ -67,24 +67,7 @@ export function runChecks(project: Project): Diagnostic[] {
           }
         }
         const who = lt.speaker ? charByName.get(speakers.get(lt.speaker) ?? '') : undefined;
-        if (who) {
-          for (const w of who.금지) if (lt.text.includes(w)) {
-            out.push(diag('warning', 'voice', ref, line, `${who.이름}의 금지 표현 "${w}" 이 들어 있습니다.`));
-          }
-          for (const re of who.금지정규식) {
-            let r: RegExp;
-            try { r = new RegExp(re, 'u'); } catch { continue; }
-            if (r.test(lt.text)) out.push(diag('warning', 'voice', ref, line, `${who.이름}의 말투 규칙(${re})에 걸립니다.`));
-          }
-        }
-        if (/(?<!\\)\[/u.test(lt.text)) {
-          out.push(diag('info', 'markup', ref, line, '[ ] 는 Yarn 마크업으로 읽힙니다. 글자 그대로 보이게 하려면 \\[ \\] 로 씁니다.'));
-        }
-        if (tagPrefixes) for (const t of lt.tags) {
-          if (!tagPrefixes.some((p) => t.startsWith(p))) {
-            out.push(diag('warning', 'tag', ref, line, `정해 두지 않은 태그 #${t} 입니다. 대사 안의 # 이면 \\# 로 씁니다.`));
-          }
-        }
+        for (const d of lineTextIssues(lt, who, tagPrefixes)) out.push(diag(d.severity, d.code, ref, line, d.message));
       };
 
       walk(n.body, (s: Stmt) => {
@@ -153,6 +136,30 @@ export function runChecks(project: Project): Diagnostic[] {
   }
 
   return out.sort(byPlace);
+}
+
+/** 대사 줄 하나만 보고 알 수 있는 문제(인물 금지 표현·말투 규칙, [ ] 마크업, 정해 두지 않은 태그). AI 후보 미리 점검에도 쓴다 */
+export function lineTextIssues(lt: LineText, who: Character | undefined, tagPrefixes?: string[]): { severity: Diagnostic['severity']; code: string; message: string }[] {
+  const out: { severity: Diagnostic['severity']; code: string; message: string }[] = [];
+  if (who) {
+    for (const w of who.금지) if (lt.text.includes(w)) {
+      out.push({ severity: 'warning', code: 'voice', message: `${who.이름}의 금지 표현 "${w}" 이 들어 있습니다.` });
+    }
+    for (const re of who.금지정규식) {
+      let r: RegExp;
+      try { r = new RegExp(re, 'u'); } catch { continue; }
+      if (r.test(lt.text)) out.push({ severity: 'warning', code: 'voice', message: `${who.이름}의 말투 규칙(${re})에 걸립니다.` });
+    }
+  }
+  if (/(?<!\\)\[/u.test(lt.text)) {
+    out.push({ severity: 'info', code: 'markup', message: '[ ] 는 Yarn 마크업으로 읽힙니다. 글자 그대로 보이게 하려면 \\[ \\] 로 씁니다.' });
+  }
+  if (tagPrefixes) for (const t of lt.tags) {
+    if (!tagPrefixes.some((p) => t.startsWith(p))) {
+      out.push({ severity: 'warning', code: 'tag', message: `정해 두지 않은 태그 #${t} 입니다. 대사 안의 # 이면 \\# 로 씁니다.` });
+    }
+  }
+  return out;
 }
 
 function diag(severity: Diagnostic['severity'], code: string, ref: NodeRef, line: number, message: string): Diagnostic {
