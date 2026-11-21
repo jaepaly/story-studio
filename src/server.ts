@@ -10,6 +10,7 @@ import { applyNoteOp, NotesError, readNotes, type NoteOp } from './notesStore.js
 import { hashText, summarize } from './summary.js';
 import { parseYarn } from './yarn/parse.js';
 import { diffVersions, getBaseline, listVersions, saveVersion, setBaseline } from './versions.js';
+import { exportRoutes } from './export/routes.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = path.resolve(HERE, '..', 'web', 'dist');
@@ -194,6 +195,8 @@ const routes: Record<string, Handler> = {
     const root = projectRoot(b.root);
     return notesCall(() => applyNoteOp(root, loadConfig(root), b as NoteOp));
   },
+  // ---- 내보내기 (src/export) ----
+  ...exportRoutes({ projectRoot, inside, HttpError }),
 };
 
 function notesCall<T>(f: () => T): T {
@@ -235,6 +238,7 @@ export function startServer(port: number): Promise<{ port: number; close: () => 
           body = text ? JSON.parse(text) : {};
         }
         const out = await h(url.searchParams, body, res);
+        if (res.headersSent) return; // 파일을 바로 보낸 경우(내보내기)
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(out));
         return;

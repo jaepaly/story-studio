@@ -12,6 +12,7 @@ import { THEME_LABEL, usePersistent, useCursor, useTheme } from './prefs';
 import { Play } from './Play';
 import { fmtDate, speakerColor } from './util';
 import { useNotesUi, NotesPanel, RightTabs, NoteHereButton } from './notes';
+import { ExportButton, ExportDialog } from './ExportDialog';
 
 /** content·saved 는 줄바꿈을 \n 으로 맞춘 글. 저장할 때 원래 줄바꿈(eol)으로 되돌린다. */
 interface Buffer { path: string; content: string; saved: string; hash: string; eol: string }
@@ -170,6 +171,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
   const [query, setQuery] = useState('');
   const [activeNode, setActiveNode] = useState<string>();
   const [quick, setQuick] = useState(false);
+  const [exporting, setExporting] = useState(false); // 내보내기 창
   const [sideOpen, setSideOpen] = usePersistent('ss.sideOpen', true);
   const [checksOpen, setChecksOpen] = usePersistent('ss.checksOpen', true);
   const [sideW, setSideW] = usePersistent('ss.sideW', 260);
@@ -416,6 +418,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
           </button>
           <button className={`icon-btn ${sideOpen ? 'on' : ''}`} onClick={() => setSideOpen((o) => !o)} title={`왼쪽 목록 ${sideOpen ? '접기' : '펼치기'} (Ctrl+B)`}><Icon name="sidebarLeft" /></button>
           <button className={`icon-btn ${checksOpen ? 'on' : ''}`} onClick={() => setChecksOpen((o) => !o)} title={`점검 패널 ${checksOpen ? '접기' : '펼치기'} (Ctrl+J)`}><Icon name="sidebarRight" /></button>
+          <ExportButton onClick={() => setExporting(true)} />
           <ThemeButton />
           <button className="icon-btn" onClick={() => open('story-studio.json', 1, '쓰기')} title="프로젝트 설정(story-studio.json) 열기"><Icon name="gear" /></button>
         </div>
@@ -616,6 +619,9 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
         onCounts={(f) => { setFilter(f); setChecksOpen(true); setRightTab('점검'); }} />
 
       {toast && <div className="toast" key={toast.id}><Icon name="check" size={14} />{toast.text}</div>}
+
+      {exporting && <ExportDialog root={root} data={data} current={current} activeNode={activeNode} onClose={() => setExporting(false)}
+        overrides={Object.fromEntries(Object.values(buffers).filter((b) => b.content !== b.saved).map((b) => [b.path, b.content]))} />}
 
       {quick && <QuickOpen items={quickItems} onClose={() => setQuick(false)}
         onPick={(it) => { if (it.kind === 'character') setCharacter(it.label); if (it.kind === 'node') setActiveNode(it.label); open(it.file, it.line, it.kind === 'node' && main === '읽기' ? '읽기' : '쓰기'); }} />}
