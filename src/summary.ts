@@ -3,7 +3,8 @@
 import crypto from 'node:crypto';
 import { runChecks } from './checks.js';
 import type { Project } from './project.js';
-import type { Diagnostic, Stmt, YarnFile } from './yarn/ast.js';
+import type { Diagnostic } from './yarn/ast.js';
+import { collectFile } from './yarn/structure.js';
 
 export interface EdgeInfo {
   from: string;
@@ -73,39 +74,4 @@ export function summarize(project: Project): ProjectSummary {
     lines,
     diagnostics: runChecks(project),
   };
-}
-
-function collectFile(f: YarnFile, nodes: NodeSummary[], edges: EdgeInfo[], lines: SpokenLine[]) {
-  for (const n of f.nodes) {
-    const speakers = new Set<string>();
-    let lineCount = 0;
-    const visit = (stmts: Stmt[], option?: string, condition?: string) => {
-      for (const s of stmts) {
-        switch (s.kind) {
-          case 'line': case 'option': case 'lineGroup':
-            lineCount++;
-            if (s.speaker) speakers.add(s.speaker);
-            lines.push({ file: f.path, node: n.title, line: s.line, speaker: s.speaker, text: s.text, kind: s.kind });
-            if (s.kind !== 'line') visit(s.body, s.text, condition);
-            break;
-          case 'if':
-            for (const c of s.clauses) visit(c.body, option, c.condition ?? '그 밖');
-            break;
-          case 'once':
-            visit(s.body, option, '처음 한 번'); visit(s.elseBody, option, '두 번째부터');
-            break;
-          case 'jump':
-            if (s.target) edges.push({ from: n.title, to: s.target, line: s.line, detour: s.detour, option, condition });
-            break;
-          default: break;
-        }
-      }
-    };
-    visit(n.body);
-    nodes.push({
-      title: n.title, file: f.path, line: n.line, endLine: n.endLine,
-      headers: n.headers.map((h) => ({ key: h.key, value: h.value })),
-      lineCount, speakers: [...speakers],
-    });
-  }
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { FoundProject } from '../../src/discover';
 import { api, ApiError, q, watchProject, type DiffResult, type FileData, type ProjectData } from './api';
 import { parseYarn } from '../../src/yarn/parse';
+import { onlyPositionsChanged } from '../../src/yarn/structure';
 import type { Diagnostic } from '../../src/yarn/ast';
 import { Editor } from './Editor';
 import { ReadView } from './ReadView';
@@ -313,6 +314,18 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
       if (line) setJump({ line, nonce: Date.now() });
     } catch (e) { setNotice({ kind: 'error', text: (e as Error).message }); }
   }, [loadFile, setNotice]);
+
+  // ---- 흐름도에서 고치기 (Graph.tsx): 디스크가 아니라 버퍼를 고쳐 쓰기 화면처럼 '저장 안 됨'으로 둔다. 안 열린 파일은 불러와 올린다 ----
+  const editFile = useCallback(async (path: string, change: (text: string) => string) => {
+    const loaded = await loadFile(path);
+    const b = bufRef.current[path] ?? loaded;
+    const after = change(b.content);
+    if (after !== b.content) {
+      bufRef.current = { ...bufRef.current, [path]: { ...b, content: after } };
+      setBuffers((m) => ({ ...m, [path]: { ...(m[path] ?? b), content: after } }));
+    }
+    return { before: b.content, after };
+  }, [loadFile]);
 
   // 바깥(에이전트·다른 편집기)에서 파일이 바뀌면
   useEffect(() => watchProject(root, async (paths) => {
@@ -665,7 +678,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                 <b>{buf.path.split('/').pop()}</b>
               </span>
               {isDirty
-                ? <span className="save-state dirty"><span className="dirty-dot" />저장 안 됨</span>
+                ? <span className="save-state dirty"><span className="dirty-dot" />저장 안 됨{onlyPositionsChanged(buf.saved, buf.content) && <span className="muted" title="흐름도에서 노드를 옮겨 position: 머리글만 바뀌었습니다"> (노드 위치만)</span>}</span>
                 : <span className="save-state"><Icon name="check" size={12} />저장됨</span>}
               <span className="grow" />
               {main === '쓰기' && <NoteHereButton onAdd={notesUi.addAt} />}
@@ -694,9 +707,10 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
             : <EmptyState icon="book" title={buf ? '읽기 화면은 대사 파일만 보여 줍니다' : '읽을 대사 파일을 고르세요'}>
                 {buf ? `${buf.path} 는 .yarn 파일이 아닙니다. 왼쪽 '대사' 에서 파일을 고르세요.` : "왼쪽 '대사' 에서 파일이나 노드를 누르면 대본처럼 읽을 수 있습니다."}
               </EmptyState>)}
-          {main === '흐름도' && (data.nodes.length
-            ? <Graph data={{ ...data, diagnostics }} theme={theme} onOpen={(f, l) => { setActiveNode(data.nodes.find((n) => n.file === f && n.line === l)?.title); open(f, l, '쓰기'); }} />
-            : <EmptyState icon="graph" title="아직 노드가 없습니다">대사 파일에 <code>title:</code> 로 노드를 쓰면 여기에 흐름이 그려집니다.</EmptyState>)}
+          {main === '흐름도' && (data.files.length
+            ? <Graph root={root} data={{ ...data, diagnostics }} theme={theme} buffers={buffers} current={current} onEdit={editFile}
+                onOpen={(f, l) => { setActiveNode(data.nodes.find((n) => n.file === f && n.line === l)?.title); open(f, l, '쓰기'); }} />
+            : <EmptyState icon="graph" title="아직 대사 파일이 없습니다">왼쪽 '대사' 에서 새 대사 파일을 만들면, 여기서 빈 곳을 두 번 눌러 노드를 만들 수 있습니다.</EmptyState>)}
           {main === '비교' && (diff
             ? <DiffView diff={diff} onOpen={(f, l) => open(f, l, '쓰기')}
                 fromLabel={diffFrom ? data.versions.find((v) => v.id === diffFrom)?.label || undefined : undefined}
