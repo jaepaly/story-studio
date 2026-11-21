@@ -690,7 +690,11 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                 왼쪽 목록에서 노드나 인물을 누르거나, 이름 몇 글자로 바로 찾아 가세요.
               </EmptyState>)}
           {main === '읽기' && (parsed
-            ? <ReadView file={parsed} diagnostics={fileDiags} onLine={(l) => open(parsed.path, l, '쓰기')} onJump={jumpToNode} notes={readNotes} />
+            ? <ReadView file={parsed} diagnostics={fileDiags} onLine={(l) => open(parsed.path, l, '쓰기')} onJump={jumpToNode} notes={readNotes}
+                // 읽기 화면에서 고치기: 쓰기 화면에서 친 것과 같게 buffer 만 바꾸고(저장 안 됨), Ctrl+S 로 저장
+                edit={buf && { source: buf.content, saved: buf.saved, assist,
+                  onChange: (v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } })),
+                  onSave: () => save(buf.path) }} />
             : <EmptyState icon="book" title={buf ? '읽기 화면은 대사 파일만 보여 줍니다' : '읽을 대사 파일을 고르세요'}>
                 {buf ? `${buf.path} 는 .yarn 파일이 아닙니다. 왼쪽 '대사' 에서 파일을 고르세요.` : "왼쪽 '대사' 에서 파일이나 노드를 누르면 대본처럼 읽을 수 있습니다."}
               </EmptyState>)}
