@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { FoundProject } from '../../src/discover';
 import { api, ApiError, q, watchProject, type DiffResult, type FileData, type ProjectData } from './api';
 import { parseYarn } from '../../src/yarn/parse';
 import type { Diagnostic } from '../../src/yarn/ast';
@@ -98,6 +99,39 @@ function ProjectPicker({ onOpen }: { onOpen: (root: string) => void }) {
   const create = async () => {
     try { setErr(''); const o = await api<{ root: string }>('POST', '/api/init', { root: newPath.trim(), 이름: newName.trim() }); onOpen(o.root); } catch (e) { setErr((e as Error).message); }
   };
+
+  // 이 PC에서 찾은 프로젝트 (story-studio.json 이 있는 폴더)
+  const [found, setFound] = useState<FoundProject[]>();
+  const [picked, setPicked] = useState<{ dir: string; inside: FoundProject[] }>();
+  const [picking, setPicking] = useState(false);
+  const discover = useCallback((fresh = false) => {
+    setFound(undefined);
+    api<FoundProject[]>('GET', `/api/discover${fresh ? '?fresh=1' : ''}`).then(setFound).catch(() => setFound([]));
+  }, []);
+  useEffect(() => { discover(); }, [discover]);
+
+  /** Windows 폴더 고르기 창 → 프로젝트면 열고, 아니면 그 안에서 찾아 보이거나 새로 만들기를 권한다 */
+  const pickAndOpen = async () => {
+    setErr(''); setPicked(undefined); setPicking(true);
+    try {
+      const r = await api<{ path: string | null }>('POST', '/api/pick-folder', { title: '열 프로젝트 폴더를 고르세요 (story-studio.json 이 있는 폴더, 또는 그 위 폴더)' });
+      if (!r.path) return;
+      const inside = await api<FoundProject[]>('GET', `/api/discover?${q({ under: r.path })}`);
+      const exact = inside.find((p) => p.root.toLowerCase() === r.path!.toLowerCase());
+      if (exact) return open(exact.root);
+      if (inside.length === 1) return open(inside[0]!.root);
+      setPicked({ dir: r.path, inside });
+    } catch (e) { setErr((e as Error).message); } finally { setPicking(false); }
+  };
+  const pickForNew = async () => {
+    setErr('');
+    try {
+      const r = await api<{ path: string | null }>('POST', '/api/pick-folder', { title: '새 프로젝트를 만들 폴더를 고르세요 (새 폴더 만들기 단추도 있습니다)' });
+      if (r.path) { setNewPath(r.path); if (!newName.trim()) setNewName(r.path.split(/[\\/]/u).filter(Boolean).pop() ?? ''); }
+    } catch (e) { setErr((e as Error).message); }
+  };
+  const recentRoots = new Set((recent ?? []).map((r) => r.root.toLowerCase()));
+  const suggestions = (found ?? []).filter((p) => !recentRoots.has(p.root.toLowerCase()));
   return (
     <div className="landing">
       <div className="landing-top">
@@ -130,21 +164,76 @@ function ProjectPicker({ onOpen }: { onOpen: (root: string) => void }) {
               </li>
             ))}
           </ul>
+
+          <div className="found-head">
+            <h2>이 PC에서 찾은 프로젝트</h2>
+            <button className="ghost small" onClick={() => discover(true)} disabled={found === undefined} title="드라이브와 사용자 폴더를 다시 훑습니다">
+              <Icon name="search" size={13} />{found === undefined ? '찾는 중…' : '다시 찾기'}
+            </button>
+          </div>
+          {found === undefined && <><div className="skeleton" /><p className="card-hint">story-studio.json 이 있는 폴더를 찾고 있습니다. 몇 초 걸립니다.</p></>}
+          {found && suggestions.length === 0 && (
+            <p className="card-empty">{found.length ? '찾은 프로젝트는 모두 위 최근 목록에 있습니다.' : '찾은 프로젝트가 없습니다. 오른쪽 \'폴더 고르기\' 나 \'새 프로젝트\' 를 써 보세요.'}</p>
+          )}
+          <ul className="recent">
+            {suggestions.map((r) => (
+              <li key={r.root}>
+                <button onClick={() => open(r.root)} title={r.root}>
+                  <span className="recent-icon"><Icon name="folder" /></span>
+                  <span className="recent-text"><b>{r.이름}{r.견본 && <span className="tag-sample">견본</span>}</b><span>{r.root}</span></span>
+                  <Icon name="arrowRight" className="recent-go" />
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
 
         <div className="landing-col">
           <section className="card">
             <h2>폴더 열기</h2>
-            <p className="card-hint"><code>story-studio.json</code> 이 있는 폴더 경로를 붙여 넣으세요.</p>
-            <div className="field-row">
-              <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Game2" onKeyDown={(e) => e.key === 'Enter' && open(path)} />
-              <button className="primary" onClick={() => open(path)} disabled={!path.trim()}>열기</button>
-            </div>
+            <p className="card-hint">탐색기 창에서 프로젝트 폴더를 고르면 됩니다. 그 위 폴더를 골라도 안에서 찾아 줍니다.</p>
+            <button className="primary block" onClick={pickAndOpen} disabled={picking}>
+              <Icon name="folder" />{picking ? '탐색기 창에서 고르는 중…' : '폴더 고르기…'}
+            </button>
+            {picking && <p className="card-hint">창이 안 보이면 작업 표시줄에서 찾아 보세요.</p>}
+            {picked && (
+              <div className="picked">
+                {picked.inside.length > 1 ? <>
+                  <p className="card-hint"><b>{picked.dir}</b> 안에서 프로젝트 {picked.inside.length}개를 찾았습니다.</p>
+                  <ul className="recent">
+                    {picked.inside.map((r) => (
+                      <li key={r.root}><button onClick={() => open(r.root)} title={r.root}>
+                        <span className="recent-icon"><Icon name="folder" /></span>
+                        <span className="recent-text"><b>{r.이름}</b><span>{r.root}</span></span>
+                        <Icon name="arrowRight" className="recent-go" />
+                      </button></li>
+                    ))}
+                  </ul>
+                </> : <>
+                  <p className="card-hint"><b>{picked.dir}</b> 에는 프로젝트가 없습니다. 이 폴더를 새 프로젝트로 만들까요?</p>
+                  <button className="block" onClick={() => { setNewPath(picked.dir); setNewName(picked.dir.split(/[\\/]/u).filter(Boolean).pop() ?? ''); setPicked(undefined); }}>
+                    <Icon name="folderPlus" />아래 '새 프로젝트' 에 채우기
+                  </button>
+                </>}
+              </div>
+            )}
+            <details className="manual-path">
+              <summary>경로를 직접 붙여 넣기</summary>
+              <div className="field-row">
+                <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Game2" onKeyDown={(e) => e.key === 'Enter' && open(path)} />
+                <button onClick={() => open(path)} disabled={!path.trim()}>열기</button>
+              </div>
+            </details>
           </section>
           <section className="card">
             <h2>새 프로젝트</h2>
             <p className="card-hint">폴더 안에 <code>story-studio.json</code>, <code>대사/</code>, <code>인물/</code> 을 만듭니다. 이미 있는 파일은 건드리지 않습니다.</p>
-            <label className="field"><span>폴더 경로</span><input value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="C:\Game3" /></label>
+            <label className="field"><span>폴더 경로</span>
+              <span className="field-row">
+                <input value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="C:\Game3" />
+                <button onClick={pickForNew} title="탐색기 창에서 폴더 고르기">고르기…</button>
+              </span>
+            </label>
             <label className="field"><span>프로젝트 이름</span><input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="예: Game3 프롤로그"
               onKeyDown={(e) => e.key === 'Enter' && create()} /></label>
             <button className="primary block" onClick={create} disabled={!newPath.trim()}><Icon name="folderPlus" />만들기</button>

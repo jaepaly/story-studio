@@ -11,6 +11,9 @@ import { hashText, summarize } from './summary.js';
 import { parseYarn } from './yarn/parse.js';
 import { diffVersions, getBaseline, listVersions, saveVersion, setBaseline } from './versions.js';
 import { exportRoutes } from './export/routes.js';
+import { findProjects, pickFolder, type FoundProject } from './discover.js';
+
+let discoverCache: { at: number; list: Promise<FoundProject[]> } | undefined;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = path.resolve(HERE, '..', 'web', 'dist');
@@ -24,7 +27,12 @@ class HttpError extends Error {
 
 // ---- 최근 프로젝트 ----
 function readRecent(): string[] {
-  try { return (JSON.parse(fs.readFileSync(RECENT, 'utf8')) as string[]).filter((r) => fs.existsSync(path.join(r, CONFIG_NAME))); } catch { return []; }
+  // 임시 폴더 안 프로젝트(시험용)는 목록에 띄우지 않는다
+  const tmp = path.resolve(os.tmpdir()).toLowerCase() + path.sep;
+  try {
+    return (JSON.parse(fs.readFileSync(RECENT, 'utf8')) as string[])
+      .filter((r) => fs.existsSync(path.join(r, CONFIG_NAME)) && !(path.resolve(r).toLowerCase() + path.sep).startsWith(tmp));
+  } catch { return []; }
 }
 function pushRecent(root: string) {
   const list = [root, ...readRecent().filter((r) => r !== root)].slice(0, 20);
@@ -100,6 +108,26 @@ const routes: Record<string, Handler> = {
   'GET /api/recent': () => readRecent().map((root) => {
     try { return { root, 이름: JSON.parse(fs.readFileSync(path.join(root, CONFIG_NAME), 'utf8')).이름 ?? path.basename(root) }; } catch { return { root, 이름: path.basename(root) }; }
   }),
+
+  // ---- 프로젝트 찾기 (src/discover.ts) ----
+  /** 이 PC에서 story-studio.json 이 있는 폴더를 찾는다. under 가 있으면 그 폴더 안만 찾는다. 1분 동안은 지난 결과를 쓴다 */
+  'GET /api/discover': async (q) => {
+    const under = q.get('under');
+    if (under) {
+      const dir = path.resolve(under);
+      if (!fs.existsSync(dir)) throw new HttpError(404, '없는 폴더입니다.');
+      return findProjects({ starts: [{ dir, depth: 4 }], timeMs: 4000 });
+    }
+    if (q.get('fresh') || !discoverCache || Date.now() - discoverCache.at > 60_000) {
+      discoverCache = { at: Date.now(), list: findProjects() };
+    }
+    return discoverCache.list;
+  },
+  /** Windows 폴더 고르기 창 */
+  'POST /api/pick-folder': async (_q, b) => {
+    const picked = await pickFolder(typeof b.title === 'string' ? b.title : '폴더를 고르세요', typeof b.initial === 'string' ? b.initial : undefined);
+    return { path: picked ?? null };
+  },
 
   'POST /api/open': (_q, b) => {
     const root = projectRoot(b.root);
