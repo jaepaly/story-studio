@@ -507,8 +507,9 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
       if (mod && !e.shiftKey && !e.altKey && k === 'p') { e.preventDefault(); e.stopPropagation(); setQuick(true); }
       else if (mod && !e.shiftKey && !e.altKey && k === 'b') { e.preventDefault(); e.stopPropagation(); setSideOpen((o) => !o); }
       else if (mod && !e.shiftKey && !e.altKey && k === 'j') { e.preventDefault(); e.stopPropagation(); setChecksOpen((o) => !o); }
-      else if (e.altKey && !mod && /^[1-9]$/u.test(e.key)) {
-        const t = MAIN_TABS[Number(e.key) - 1];
+      // e.key 는 한글 입력기·자판에 따라 숫자가 아닐 수 있어 자판 위치(e.code)로 본다
+      else if (e.altKey && !mod && /^(Digit|Numpad)[1-9]$/u.test(e.code)) {
+        const t = MAIN_TABS[Number(e.code.slice(-1)) - 1];
         if (t) { e.preventDefault(); switchMain(t.id); }
       }
     };

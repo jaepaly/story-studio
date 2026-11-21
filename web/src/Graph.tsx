@@ -6,7 +6,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ReactFlow, ReactFlowProvider, Background, BackgroundVariant, BaseEdge, Controls, EdgeLabelRenderer, MiniMap, Handle, Position, MarkerType,
-  useEdgesState, useNodesState, useReactFlow,
+  useEdgesState, useNodesInitialized, useNodesState, useReactFlow,
   type Edge, type EdgeProps, type FinalConnectionState, type HandleType, type Node, type NodeProps, type OnConnectEnd,
 } from '@xyflow/react';
 import { api, q, type FileData, type ProjectData } from './api';
@@ -157,6 +157,21 @@ interface Toast { text: string; error?: boolean; id: number }
 
 function GraphInner({ root, data, theme, buffers, current, onOpen, onEdit }: Props) {
   const rf = useReactFlow();
+  // 처음 열 때: 전체를 담으면 글자를 못 읽을 만큼 작아지면 시작 노드에 맞춰 읽을 수 있는 크기로
+  const measured = useNodesInitialized();
+  const firstFit = useRef(false);
+  useEffect(() => {
+    if (!measured || firstFit.current) return;
+    firstFit.current = true;
+    rf.fitView({ padding: 0.2, maxZoom: 1.1 }).then(() => {
+      if (rf.getZoom() >= 0.55) return;
+      const all = rf.getNodes();
+      const start = all.find((n) => (n.data as Partial<StoryData>).start) ?? all.slice().sort((x, y) => x.position.y - y.position.y)[0];
+      if (!start) return;
+      const w = start.measured?.width ?? W;
+      void rf.setCenter(start.position.x + w / 2, start.position.y + 260, { zoom: 0.85 });
+    });
+  }, [measured, rf]);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buffersRef = useRef(buffers);
   buffersRef.current = buffers;
@@ -575,8 +590,6 @@ function GraphInner({ root, data, theme, buffers, current, onOpen, onEdit }: Pro
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         forceColorMode={theme}
-        fitView
-        fitViewOptions={{ padding: 0.2, maxZoom: 1.1 }}
         minZoom={0.15}
         nodesDraggable
         nodesConnectable
