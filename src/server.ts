@@ -9,6 +9,7 @@ import { CONFIG_NAME, loadProject } from './project.js';
 import { hashText, summarize } from './summary.js';
 import { parseYarn } from './yarn/parse.js';
 import { diffVersions, getBaseline, listVersions, saveVersion, setBaseline } from './versions.js';
+import { exportRoutes } from './export/routes.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIST = path.resolve(HERE, '..', 'web', 'dist');
@@ -182,6 +183,9 @@ const routes: Record<string, Handler> = {
     if (!from) throw new HttpError(404, '저장한 판이 없습니다.');
     return diffVersions(p, from, q.get('to') || undefined);
   },
+
+  // ---- 내보내기 (src/export) ----
+  ...exportRoutes({ projectRoot, inside, HttpError }),
 };
 
 const MIME: Record<string, string> = {
@@ -216,6 +220,7 @@ export function startServer(port: number): Promise<{ port: number; close: () => 
           body = text ? JSON.parse(text) : {};
         }
         const out = await h(url.searchParams, body, res);
+        if (res.headersSent) return; // 파일을 바로 보낸 경우(내보내기)
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(out));
         return;
