@@ -16,19 +16,21 @@ export function DiffView({ diff, onOpen }: Props) {
     ...diff.otherFiles.map((f) => ({ key: 'f' + f.file, name: f.file, sub: '', file: f.file, status: f.status, ops: f.ops })),
   ];
   return (
-    <div className="diff">
+    <div className="diff"><div className="diff-page">
       <div className="diff-head">
-        <b>{diff.from}</b> → <b>{diff.to}</b>
-        <span className="add">+{diff.added}</span><span className="del">-{diff.removed}</span>
+        <span className="diff-ver">{diff.from}</span><span className="diff-arrow">→</span><span className="diff-ver">{diff.to}</span>
+        <span className="grow" />
+        <span className="diff-stat add">+{diff.added}줄</span><span className="diff-stat del">−{diff.removed}줄</span>
+        <span className="muted small">노드 {items.length}곳</span>
       </div>
-      {items.length === 0 && <p className="muted">바뀐 곳이 없습니다.</p>}
+      {items.length === 0 && <div className="diff-same">기준판과 지금 원고가 같습니다. 바뀐 곳이 없습니다.</div>}
       {items.map((it) => (
         <section key={it.key} className="diff-node">
-          <h4>{it.name} <span className={`chip st-${it.status}`}>{STATUS[it.status]}</span> <span className="muted">{it.sub}</span></h4>
+          <h4><span className="diff-name">{it.name}</span> <span className={`chip st-${it.status}`}>{STATUS[it.status]}</span> <span className="muted small">{it.sub}</span></h4>
           <Ops ops={it.ops} onLine={(l) => onOpen(it.file, l)} />
         </section>
       ))}
-    </div>
+    </div></div>
   );
 }
 
@@ -38,12 +40,12 @@ function Ops({ ops, onLine }: { ops: LineOp[]; onLine: (l: number) => void }) {
   const out: React.ReactElement[] = [];
   let gap = false;
   ops.forEach((o, i) => {
-    if (!show[i]) { if (!gap) out.push(<div key={'g' + i} className="d-gap">⋯</div>); gap = true; return; }
+    if (!show[i]) { if (!gap) out.push(<div key={'g' + i} className="d-gap">⋯ 같은 줄 생략</div>); gap = true; return; }
     gap = false;
     out.push(
-      <div key={i} className={`d-line d-${o.op}`} onClick={() => o.newLine && onLine(o.newLine)}>
+      <div key={i} className={`d-line d-${o.op}`} onClick={() => o.newLine && onLine(o.newLine)} title={o.newLine ? '쓰기 화면에서 이 줄 열기' : undefined}>
         <span className="d-no">{o.oldLine ?? ''}</span><span className="d-no">{o.newLine ?? ''}</span>
-        <span className="d-sign">{o.op === 'add' ? '+' : o.op === 'del' ? '-' : ' '}</span>
+        <span className="d-sign">{o.op === 'add' ? '+' : o.op === 'del' ? '−' : ' '}</span>
         <span className="d-text">{o.text || ' '}</span>
       </div>,
     );

@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Story Studio</title>
+<meta name="color-scheme" content="light dark">
+<script>
+  // 화면이 뜨기 전에 테마를 정해 밝은 화면이 번쩍이지 않게 한다(prefs.ts 와 같은 규칙)
+  try {
+    var p = JSON.parse(localStorage.getItem('ss.theme') || '"system"');
+    var dark = p === 'dark' || (p === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  } catch (e) {}
+</script>
 </head>
 <body>
 <div id="root"></div>

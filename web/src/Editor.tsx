@@ -1,6 +1,6 @@
 // CodeMirror 편집기. Yarn 문법 색칠, 점검 결과 밑줄, Ctrl+S 저장.
 import { useEffect, useRef } from 'react';
-import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view';
+import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
 import { EditorState, Compartment } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
@@ -8,6 +8,7 @@ import { setDiagnostics, lintGutter, type Diagnostic as CmDiagnostic } from '@co
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { tags as t } from '@lezer/highlight';
 import type { Diagnostic } from '../../src/yarn/ast';
+import { setCursor } from './prefs';
 
 interface YState { body: boolean; cmd: boolean; expr: number }
 
@@ -52,21 +53,51 @@ const yarnLang = StreamLanguage.define<YState>({
   },
 });
 
+// 색은 모두 CSS 변수라서 밝은·어두운 화면이 함께 바뀐다(styles.css 의 --syn-*)
 const yarnStyle = HighlightStyle.define([
-  { tag: t.keyword, color: '#8a5a00' },
-  { tag: t.controlKeyword, color: '#7a2fb5', fontWeight: '600' },
-  { tag: t.bracket, color: '#8a5a00' },
-  { tag: t.variableName, color: '#0b6e99' },
-  { tag: t.string, color: '#2e7d32' },
-  { tag: t.comment, color: '#8b8b8b', fontStyle: 'italic' },
-  { tag: t.meta, color: '#b0457a' },
-  { tag: t.typeName, color: '#c0392b', fontWeight: '700' },
-  { tag: t.operator, color: '#7a2fb5', fontWeight: '700' },
-  { tag: t.heading, color: '#1d4ed8', fontWeight: '700' },
-  { tag: t.propertyName, color: '#5b6b7b' },
-  { tag: t.escape, color: '#999' },
-  { tag: t.labelName, color: '#a0522d', textDecoration: 'underline dotted' },
+  { tag: t.keyword, color: 'var(--syn-keyword)' },
+  { tag: t.controlKeyword, color: 'var(--syn-control)', fontWeight: '600' },
+  { tag: t.bracket, color: 'var(--syn-keyword)' },
+  { tag: t.variableName, color: 'var(--syn-var)' },
+  { tag: t.string, color: 'var(--syn-string)' },
+  { tag: t.comment, color: 'var(--syn-comment)' },
+  { tag: t.meta, color: 'var(--syn-meta)' },
+  { tag: t.typeName, color: 'var(--syn-speaker)', fontWeight: '700' },
+  { tag: t.operator, color: 'var(--syn-control)', fontWeight: '700' },
+  { tag: t.heading, color: 'var(--syn-heading)', fontWeight: '700' },
+  { tag: t.propertyName, color: 'var(--syn-prop)' },
+  { tag: t.escape, color: 'var(--text-3)' },
+  { tag: t.labelName, color: 'var(--syn-label)', textDecoration: 'underline dotted' },
 ]);
+
+const studioTheme = EditorView.theme({
+  '&': { height: '100%', color: 'var(--text)', backgroundColor: 'var(--surface)' },
+  '.cm-content': { padding: '20px 0 45vh', caretColor: 'var(--text)' },
+  '.cm-line': { padding: '0 28px 0 12px' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text)', borderLeftWidth: '2px' },
+  '.cm-selectionBackground': { backgroundColor: 'var(--selection-blur)' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': { backgroundColor: 'var(--selection)' },
+  '.cm-activeLine': { backgroundColor: 'var(--active-line)' },
+  '.cm-gutters': { backgroundColor: 'var(--surface)', color: 'var(--text-4)', border: 'none' },
+  '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text-2)' },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 6px 0 14px', fontSize: '12px' },
+  '.cm-selectionMatch': { backgroundColor: 'var(--match)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--match)', outline: '1px solid var(--warning)' },
+  '.cm-tooltip': { backgroundColor: 'var(--surface-raised)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: '6px', boxShadow: 'var(--shadow-md)' },
+  '.cm-diagnostic': { padding: '6px 10px', fontFamily: 'var(--font-ui)', fontSize: '13px' },
+  '.cm-diagnostic-error': { borderLeftColor: 'var(--danger)' },
+  '.cm-diagnostic-warning': { borderLeftColor: 'var(--warning)' },
+  '.cm-diagnostic-info': { borderLeftColor: 'var(--text-3)' },
+  '.cm-panels': { backgroundColor: 'var(--surface-2)', color: 'var(--text)' },
+  '.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--border)' },
+  '.cm-panel input, .cm-panel button': { fontFamily: 'var(--font-ui)' },
+});
+
+function reportCursor(v: EditorView) {
+  const pos = v.state.selection.main.head;
+  const ln = v.state.doc.lineAt(pos);
+  setCursor({ line: ln.number, col: pos - ln.from + 1 });
+}
 
 export interface EditorProps {
   value: string;
@@ -92,19 +123,23 @@ export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKe
       state: EditorState.create({
         doc: value,
         extensions: [
-          lineNumbers(), history(), drawSelection(), highlightActiveLine(), highlightSelectionMatches(), lintGutter(),
+          lineNumbers(), history(), drawSelection(), highlightActiveLine(), highlightActiveLineGutter(), studioTheme, highlightSelectionMatches(), lintGutter(),
           EditorView.lineWrapping,
           keymap.of([
             { key: 'Mod-s', preventDefault: true, run: () => { cbs.current.onSave(); return true; } },
             indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap,
           ]),
           lang.current.of(kind === 'yarn' ? [yarnLang, syntaxHighlighting(yarnStyle)] : []),
-          EditorView.updateListener.of((u) => { if (u.docChanged) cbs.current.onChange(u.state.doc.toString()); }),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) cbs.current.onChange(u.state.doc.toString());
+            if (u.docChanged || u.selectionSet) reportCursor(u.view);
+          }),
         ],
       }),
     });
     view.current = v;
-    return () => v.destroy();
+    reportCursor(v);
+    return () => { v.destroy(); setCursor(undefined); };
     // 문서가 바뀌면(다른 파일) 편집기를 새로 만든다: 되돌리기 기록이 섞이지 않게
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docKey]);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, q, watchProject, type DiffResult, type FileData, type ProjectData } from './api';
 import { parseYarn } from '../../src/yarn/parse';
 import type { Diagnostic } from '../../src/yarn/ast';
@@ -6,6 +6,9 @@ import { Editor } from './Editor';
 import { ReadView } from './ReadView';
 import { Graph } from './Graph';
 import { DiffView } from './DiffView';
+import { QuickOpen, buildQuickItems } from './QuickOpen';
+import { Icon, type IconName } from './icons';
+import { THEME_LABEL, usePersistent, useCursor, useTheme } from './prefs';
 import { fmtDate, speakerColor } from './util';
 
 /** content·saved 는 줄바꿈을 \n 으로 맞춘 글. 저장할 때 원래 줄바꿈(eol)으로 되돌린다. */
@@ -30,9 +33,21 @@ function quickHash(s: string) {
 }
 type Main = '쓰기' | '읽기' | '흐름도' | '비교';
 type Side = '대사' | '인물' | '판';
-interface Notice { kind: 'conflict' | 'external' | 'error' | 'ok'; text: string; path?: string; theirs?: { content: string; hash: string } }
+interface Notice { kind: 'conflict' | 'external' | 'error' | 'ok'; text: string; path?: string; theirs?: { content: string; hash: string }; id?: number }
+
+/** 가운데 화면 탭. 새 탭은 여기에 한 줄 더하면 단축키(Alt+숫자)까지 붙는다. */
+const MAIN_TABS: { id: Main; icon: IconName; hint: string }[] = [
+  { id: '쓰기', icon: 'pen', hint: '대사·인물 카드 편집' },
+  { id: '읽기', icon: 'book', hint: '대본처럼 읽기' },
+  { id: '흐름도', icon: 'graph', hint: '노드 연결 보기' },
+  { id: '비교', icon: 'diff', hint: '기준판 대비 바뀐 줄' },
+];
+const SIDE_TABS: { id: Side; icon: IconName }[] = [
+  { id: '대사', icon: 'file' }, { id: '인물', icon: 'user' }, { id: '판', icon: 'layers' },
+];
 
 const SEVERITY = { error: '오류', warning: '경고', info: '참고' } as const;
+const SEVERITY_ICON = { error: 'error', warning: 'alert', info: 'info' } as const;
 
 export function App() {
   const [root, setRoot] = useState(() => new URLSearchParams(location.search).get('root') ?? '');
@@ -40,14 +55,36 @@ export function App() {
   return <Workspace key={root} root={root} onClose={() => { history.replaceState(null, '', '/'); setRoot(''); }} />;
 }
 
+function ThemeButton() {
+  const { pref, cycle } = useTheme();
+  const icon: IconName = pref === 'system' ? 'monitor' : pref === 'light' ? 'sun' : 'moon';
+  return (
+    <button className="icon-btn" onClick={cycle} title={`화면: ${THEME_LABEL[pref]} (누르면 바꿈)`} aria-label="화면 밝기 바꾸기">
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+function EmptyState({ icon, title, children, action }: { icon: IconName; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <div className="empty-icon"><Icon name={icon} size={26} /></div>
+      <div className="empty-title">{title}</div>
+      {children && <div className="empty-hint">{children}</div>}
+      {action && <div className="empty-action">{action}</div>}
+    </div>
+  );
+}
+
 // ---------------- 프로젝트 고르기 ----------------
 function ProjectPicker({ onOpen }: { onOpen: (root: string) => void }) {
-  const [recent, setRecent] = useState<{ root: string; 이름: string }[]>([]);
+  const [recent, setRecent] = useState<{ root: string; 이름: string }[]>();
   const [path, setPath] = useState('');
   const [newPath, setNewPath] = useState('');
   const [newName, setNewName] = useState('');
   const [err, setErr] = useState('');
-  useEffect(() => { api<{ root: string; 이름: string }[]>('GET', '/api/recent').then(setRecent).catch(() => {}); }, []);
+  useEffect(() => { document.title = 'Story Studio'; }, []);
+  useEffect(() => { api<{ root: string; 이름: string }[]>('GET', '/api/recent').then(setRecent).catch(() => setRecent([])); }, []);
   const open = async (r: string) => {
     try { setErr(''); const o = await api<{ root: string }>('POST', '/api/open', { root: r.trim() }); onOpen(o.root); } catch (e) { setErr((e as Error).message); }
   };
@@ -55,24 +92,59 @@ function ProjectPicker({ onOpen }: { onOpen: (root: string) => void }) {
     try { setErr(''); const o = await api<{ root: string }>('POST', '/api/init', { root: newPath.trim(), 이름: newName.trim() }); onOpen(o.root); } catch (e) { setErr((e as Error).message); }
   };
   return (
-    <div className="picker">
-      <h1>Story Studio</h1>
-      <p className="muted">게임 스토리·시나리오 집필 도구. 프로젝트는 <code>story-studio.json</code> 이 있는 폴더입니다.</p>
-      {err && <div className="notice error">{err}</div>}
-      <h2>최근 프로젝트</h2>
-      {recent.length === 0 && <p className="muted">아직 없습니다.</p>}
-      <ul className="recent">
-        {recent.map((r) => <li key={r.root}><button onClick={() => open(r.root)}><b>{r.이름}</b><span className="muted">{r.root}</span></button></li>)}
-      </ul>
-      <h2>폴더 열기</h2>
-      <div className="row"><input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Game2" onKeyDown={(e) => e.key === 'Enter' && open(path)} /><button onClick={() => open(path)}>열기</button></div>
-      <h2>새 프로젝트</h2>
-      <div className="row">
-        <input value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="폴더 경로" />
-        <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="프로젝트 이름" />
-        <button onClick={create}>만들기</button>
+    <div className="landing">
+      <div className="landing-top">
+        <span className="brand"><span className="brand-mark"><Icon name="logo" size={18} /></span>Story Studio</span>
+        <ThemeButton />
       </div>
-      <p className="muted">폴더 안에 <code>story-studio.json</code>, <code>대사/</code>, <code>인물/</code> 을 만듭니다. 이미 있는 파일은 건드리지 않습니다.</p>
+      <section className="hero">
+        <h1>오늘 쓸 이야기를 고르세요</h1>
+        <p>게임 대사(Yarn Spinner)와 인물 설정 카드를 한곳에서 쓰고, 대본처럼 읽고, 흐름도로 갈래를 확인합니다.</p>
+        <div className="hero-feats">
+          {MAIN_TABS.map((t) => <span key={t.id}><Icon name={t.icon} size={14} />{t.id}</span>)}
+        </div>
+      </section>
+
+      {err && <div className="banner error landing-err"><Icon name="error" />{err}</div>}
+
+      <div className="landing-grid">
+        <section className="card">
+          <h2>최근 프로젝트</h2>
+          {recent === undefined && <div className="skeleton" />}
+          {recent?.length === 0 && <p className="card-empty">아직 연 프로젝트가 없습니다. 오른쪽에서 폴더를 열거나 새로 만들어 보세요.</p>}
+          <ul className="recent">
+            {recent?.map((r) => (
+              <li key={r.root}>
+                <button onClick={() => open(r.root)} title={r.root}>
+                  <span className="recent-icon"><Icon name="folder" /></span>
+                  <span className="recent-text"><b>{r.이름}</b><span>{r.root}</span></span>
+                  <Icon name="arrowRight" className="recent-go" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <div className="landing-col">
+          <section className="card">
+            <h2>폴더 열기</h2>
+            <p className="card-hint"><code>story-studio.json</code> 이 있는 폴더 경로를 붙여 넣으세요.</p>
+            <div className="field-row">
+              <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Game2" onKeyDown={(e) => e.key === 'Enter' && open(path)} />
+              <button className="primary" onClick={() => open(path)} disabled={!path.trim()}>열기</button>
+            </div>
+          </section>
+          <section className="card">
+            <h2>새 프로젝트</h2>
+            <p className="card-hint">폴더 안에 <code>story-studio.json</code>, <code>대사/</code>, <code>인물/</code> 을 만듭니다. 이미 있는 파일은 건드리지 않습니다.</p>
+            <label className="field"><span>폴더 경로</span><input value={newPath} onChange={(e) => setNewPath(e.target.value)} placeholder="C:\Game3" /></label>
+            <label className="field"><span>프로젝트 이름</span><input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="예: Game3 프롤로그"
+              onKeyDown={(e) => e.key === 'Enter' && create()} /></label>
+            <button className="primary block" onClick={create} disabled={!newPath.trim()}><Icon name="folderPlus" />만들기</button>
+          </section>
+        </div>
+      </div>
+      <footer className="landing-foot">이 화면은 이 PC(127.0.0.1)에서만 열립니다 · 원고는 모두 프로젝트 폴더 안의 파일입니다</footer>
     </div>
   );
 }
@@ -86,14 +158,31 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
   const [main, setMain] = useState<Main>('쓰기');
   const [side, setSide] = useState<Side>('대사');
   const [jump, setJump] = useState<{ line: number; nonce: number }>();
-  const [notice, setNotice] = useState<Notice>();
+  const [notice, setNoticeRaw] = useState<Notice>();
   const [diff, setDiff] = useState<DiffResult>();
   const [diffFrom, setDiffFrom] = useState<string>();
   const [character, setCharacter] = useState<string>();
   const [newName, setNewName] = useState<{ kind: '대사' | '인물'; value: string }>();
   const [filter, setFilter] = useState<'all' | 'error' | 'warning'>('all');
+  const [query, setQuery] = useState('');
+  const [activeNode, setActiveNode] = useState<string>();
+  const [quick, setQuick] = useState(false);
+  const [sideOpen, setSideOpen] = usePersistent('ss.sideOpen', true);
+  const [checksOpen, setChecksOpen] = usePersistent('ss.checksOpen', true);
+  const [sideW, setSideW] = usePersistent('ss.sideW', 260);
+  const [checksW, setChecksW] = usePersistent('ss.checksW', 310);
+  const { theme } = useTheme();
   const bufRef = useRef(buffers);
   bufRef.current = buffers;
+  const filterRef = useRef<HTMLInputElement>(null);
+
+  // 성공 알림은 잠깐 보였다가 사라지고, 오류·충돌은 직접 닫을 때까지 남는다
+  const setNotice = useCallback((n: Notice | undefined) => setNoticeRaw(n && { ...n, id: Date.now() }), []);
+  useEffect(() => {
+    if (notice?.kind !== 'ok') return;
+    const t = setTimeout(() => setNoticeRaw((cur) => (cur?.id === notice.id ? undefined : cur)), 3200);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const reload = useCallback(async () => {
     try {
@@ -102,7 +191,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
       if (!Object.values(bufRef.current).some((b) => b.content !== b.saved)) setLive(undefined);
     }
     catch (e) { setNotice({ kind: 'error', text: (e as Error).message }); }
-  }, [root]);
+  }, [root, setNotice]);
   useEffect(() => { reload(); }, [reload]);
 
   const loadFile = useCallback(async (path: string, force = false) => {
@@ -122,7 +211,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
       else setMain((m) => (m === '흐름도' || m === '비교' ? '쓰기' : m));
       if (line) setJump({ line, nonce: Date.now() });
     } catch (e) { setNotice({ kind: 'error', text: (e as Error).message }); }
-  }, [loadFile]);
+  }, [loadFile, setNotice]);
 
   // 바깥(에이전트·다른 편집기)에서 파일이 바뀌면
   useEffect(() => watchProject(root, async (paths) => {
@@ -141,7 +230,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
         }
       } catch { /* 지워진 파일 등 */ }
     }
-  }), [root, reload]);
+  }), [root, reload, setNotice]);
 
   // 저장하지 않은 내용으로 점검 다시 (0.5초 쉬면)
   const dirtyKey = Object.values(buffers).filter((b) => b.content !== b.saved).map((b) => b.path + ':' + quickHash(b.content)).join('|');
@@ -165,10 +254,12 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
   }, []);
 
   const savingRef = useRef(new Set<string>());
+  const [saving, setSaving] = useState(false);
   const save = useCallback(async (path: string, force = false) => {
     const b = bufRef.current[path];
     if (!b || savingRef.current.has(path)) return; // 앞 저장이 끝나기 전 Ctrl+S 는 무시
     savingRef.current.add(path);
+    setSaving(true);
     const sent = b.content;
     try {
       const r = await api<{ hash: string }>('PUT', '/api/file', { root, path, content: sent.replace(/\n/gu, b.eol), hash: b.hash, force });
@@ -183,8 +274,9 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
       } else setNotice({ kind: 'error', text: (e as Error).message });
     } finally {
       savingRef.current.delete(path);
+      setSaving(savingRef.current.size > 0);
     }
-  }, [root, reload]);
+  }, [root, reload, setNotice]);
 
   const takeTheirs = (path: string, theirs: { content: string; hash: string }) => {
     setBuffers((m) => ({ ...m, [path]: toBuffer(path, theirs.content, theirs.hash) }));
@@ -195,8 +287,12 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
     try {
       setDiff(await api<DiffResult>('GET', `/api/diff?${q({ root, from })}`));
       setDiffFrom(from); setMain('비교');
-    } catch (e) { setNotice({ kind: 'error', text: (e as Error).message }); }
-  }, [root]);
+    } catch (e) {
+      // 저장한 판이 없을 때도 비교 화면으로 가서 안내를 보인다
+      setDiff(undefined); setMain('비교');
+      if (!(e instanceof ApiError && e.status === 404)) setNotice({ kind: 'error', text: (e as Error).message });
+    }
+  }, [root, setNotice]);
 
   const saveVersion = async (label: string, asBaseline: boolean) => {
     if (Object.values(bufRef.current).some((b) => b.content !== b.saved)) {
@@ -236,12 +332,44 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
   const diagnostics = live?.diagnostics ?? data?.diagnostics ?? [];
   const fileDiags = useMemo(() => diagnostics.filter((d) => d.file === current), [diagnostics, current]);
   const parsed = useMemo(() => (buf && buf.path.endsWith('.yarn') ? parseYarn(buf.content, buf.path) : undefined), [buf?.content, buf?.path]);
+  const quickItems = useMemo(() => (data ? buildQuickItems(data) : []), [data]);
   const counts = { error: 0, warning: 0, info: 0 };
   for (const d of diagnostics) counts[d.severity]++;
-
-  if (!data) return <div className="pad">{notice ? <div className="notice error">{notice.text} <button onClick={onClose}>프로젝트 목록</button></div> : '불러오는 중…'}</div>;
-
   const dirtyPaths = new Set(Object.values(buffers).filter((b) => b.content !== b.saved).map((b) => b.path));
+
+  // 탭 제목에도 저장 안 한 표시
+  useEffect(() => {
+    if (data) document.title = `${dirtyPaths.size ? '● ' : ''}${data.config.이름} — Story Studio`;
+  }, [data, dirtyPaths.size]);
+
+  // 단축키: Ctrl+P 빠르게 찾기, Ctrl+B 왼쪽 패널, Ctrl+J 점검 패널, Alt+숫자 가운데 탭
+  const switchMain = useCallback((m: Main) => (m === '비교' ? showDiff(diffFrom) : setMain(m)), [showDiff, diffFrom]);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (mod && !e.shiftKey && !e.altKey && k === 'p') { e.preventDefault(); e.stopPropagation(); setQuick(true); }
+      else if (mod && !e.shiftKey && !e.altKey && k === 'b') { e.preventDefault(); e.stopPropagation(); setSideOpen((o) => !o); }
+      else if (mod && !e.shiftKey && !e.altKey && k === 'j') { e.preventDefault(); e.stopPropagation(); setChecksOpen((o) => !o); }
+      else if (e.altKey && !mod && /^[1-9]$/u.test(e.key)) {
+        const t = MAIN_TABS[Number(e.key) - 1];
+        if (t) { e.preventDefault(); switchMain(t.id); }
+      }
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  }, [setSideOpen, setChecksOpen, switchMain]);
+
+  if (!data) {
+    return (
+      <div className="loading">
+        {notice
+          ? <div className="banner error"><Icon name="error" />{notice.text}<button onClick={onClose}>프로젝트 목록</button></div>
+          : <><span className="spinner" />프로젝트를 불러오는 중…</>}
+      </div>
+    );
+  }
+
   const jumpToNode = (title: string) => {
     const n = data.nodes.find((x) => x.title === title);
     if (!n) return;
@@ -249,87 +377,159 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
     else open(n.file, n.line);
   };
   const charInfo = character ? data.characters.find((c) => c.이름 === character) : undefined;
+  const starts = new Set(data.config.시작노드 ?? []);
+  const ql = query.trim().toLowerCase();
+  const match = (s: string) => !ql || s.toLowerCase().includes(ql);
+  const shownDiags = diagnostics.filter((d) => filter === 'all' || d.severity === filter);
+  const bannerNotice = notice && notice.kind !== 'ok' ? notice : undefined;
+  const toast = notice?.kind === 'ok' ? notice : undefined;
+  const isDirty = buf ? dirtyPaths.has(buf.path) : false;
 
   return (
     <div className="app">
-      <header>
-        <button className="ghost" onClick={onClose} title="프로젝트 목록">☰</button>
-        <b className="title">{data.config.이름}</b>
-        <span className="muted small">{root}</span>
-        <span className="grow" />
-        <span className={`count ${counts.error ? 'error' : ''}`}>오류 {counts.error}</span>
-        <span className={`count ${counts.warning ? 'warning' : ''}`}>경고 {counts.warning}</span>
-        <span className="count">참고 {counts.info}</span>
-        <button className="ghost" onClick={() => open('story-studio.json', 1, '쓰기')}>설정</button>
+      <header className="topbar">
+        <button className="icon-btn" onClick={onClose} title="프로젝트 목록으로"><Icon name="logo" size={18} /></button>
+        <div className="project">
+          <b>{data.config.이름}</b>
+          <span className="project-path" title={root}>{root}</span>
+        </div>
+
+        <nav className="main-tabs" aria-label="화면">
+          {MAIN_TABS.map((t, i) => (
+            <button key={t.id} className={main === t.id ? 'on' : ''} onClick={() => switchMain(t.id)} title={`${t.hint} (Alt+${i + 1})`}>
+              <Icon name={t.icon} size={15} />{t.id}
+            </button>
+          ))}
+        </nav>
+
+        <div className="topbar-right">
+          <button className="search-btn" onClick={() => setQuick(true)} title="노드·파일·인물로 바로 가기 (Ctrl+P)">
+            <Icon name="search" size={14} /><span>빠르게 찾기</span><kbd>Ctrl P</kbd>
+          </button>
+          <button className={`icon-btn ${sideOpen ? 'on' : ''}`} onClick={() => setSideOpen((o) => !o)} title={`왼쪽 목록 ${sideOpen ? '접기' : '펼치기'} (Ctrl+B)`}><Icon name="sidebarLeft" /></button>
+          <button className={`icon-btn ${checksOpen ? 'on' : ''}`} onClick={() => setChecksOpen((o) => !o)} title={`점검 패널 ${checksOpen ? '접기' : '펼치기'} (Ctrl+J)`}><Icon name="sidebarRight" /></button>
+          <ThemeButton />
+          <button className="icon-btn" onClick={() => open('story-studio.json', 1, '쓰기')} title="프로젝트 설정(story-studio.json) 열기"><Icon name="gear" /></button>
+        </div>
       </header>
 
-      {notice && (
-        <div className={`notice ${notice.kind}`}>
-          {notice.text}
-          {notice.kind === 'conflict' && notice.path && notice.theirs && <>
-            <button onClick={() => save(notice.path!, true)}>내 것으로 덮어쓰기</button>
-            <button onClick={() => takeTheirs(notice.path!, notice.theirs!)}>바깥 것 불러오기(내 편집 버림)</button>
+      {bannerNotice && (
+        <div className={`banner ${bannerNotice.kind}`} role="alert">
+          <Icon name={bannerNotice.kind === 'external' ? 'alert' : 'error'} />
+          <span className="banner-text">{bannerNotice.text}</span>
+          {bannerNotice.kind === 'conflict' && bannerNotice.path && bannerNotice.theirs && <>
+            <button onClick={() => save(bannerNotice.path!, true)}>내 것으로 덮어쓰기</button>
+            <button onClick={() => takeTheirs(bannerNotice.path!, bannerNotice.theirs!)}>바깥 것 불러오기(내 편집 버림)</button>
           </>}
-          {notice.kind === 'external' && notice.path && notice.theirs && <>
-            <button onClick={() => takeTheirs(notice.path!, notice.theirs!)}>바깥 것 불러오기(내 편집 버림)</button>
+          {bannerNotice.kind === 'external' && bannerNotice.path && bannerNotice.theirs && <>
+            <button onClick={() => takeTheirs(bannerNotice.path!, bannerNotice.theirs!)}>바깥 것 불러오기(내 편집 버림)</button>
             <button onClick={() => setNotice(undefined)}>내 편집 유지(저장 때 다시 묻기)</button>
           </>}
-          <button className="ghost" onClick={() => setNotice(undefined)}>✕</button>
+          <button className="icon-btn" onClick={() => setNotice(undefined)} title="닫기"><Icon name="x" /></button>
         </div>
       )}
 
       <div className="body">
-        <aside className="side">
-          <div className="tabs">
-            {(['대사', '인물', '판'] as Side[]).map((s) => <button key={s} className={side === s ? 'on' : ''} onClick={() => setSide(s)}>{s}</button>)}
-          </div>
+        {sideOpen && <>
+          <aside className="side panel" style={{ width: sideW }}>
+            <div className="seg">
+              {SIDE_TABS.map((s) => (
+                <button key={s.id} className={side === s.id ? 'on' : ''} onClick={() => setSide(s.id)}>
+                  <Icon name={s.icon} size={14} />{s.id}
+                  {s.id === '인물' && <span className="seg-count">{data.characters.length}</span>}
+                  {s.id === '판' && data.versions.length > 0 && <span className="seg-count">{data.versions.length}</span>}
+                </button>
+              ))}
+            </div>
 
-          {side === '대사' && <div className="list">
-            {data.files.map((f) => (
-              <div key={f.path} className="file">
-                <div className={`file-name ${current === f.path ? 'on' : ''}`} onClick={() => open(f.path, 1)}>
-                  {dirtyPaths.has(f.path) && <span className="dot">●</span>}{f.path}
+            {side !== '판' && (
+              <div className="filter">
+                <Icon name="search" size={14} />
+                <input ref={filterRef} value={query} onChange={(e) => setQuery(e.target.value)}
+                  placeholder={side === '대사' ? '노드 이름으로 거르기' : '인물 이름으로 거르기'}
+                  onKeyDown={(e) => e.key === 'Escape' && setQuery('')} />
+                {query && <button className="icon-btn tiny" onClick={() => setQuery('')} title="지우기"><Icon name="x" size={12} /></button>}
+              </div>
+            )}
+
+            {side === '대사' && <div className="list">
+              {data.files.map((f) => {
+                const nodes = f.nodes.filter((t) => match(t));
+                if (ql && !nodes.length && !match(f.path)) return null;
+                return (
+                  <div key={f.path} className="file">
+                    <div className={`file-name ${current === f.path ? 'on' : ''}`} onClick={() => open(f.path, 1)} title={f.path}>
+                      <Icon name="file" size={14} />
+                      <span className="ellipsis">{f.path.split('/').pop()}</span>
+                      {dirtyPaths.has(f.path) && <span className="dirty-dot" title="저장 안 됨" />}
+                    </div>
+                    {(ql ? nodes : f.nodes).map((t) => {
+                      const n = data.nodes.find((x) => x.title === t && x.file === f.path);
+                      const err = diagnostics.filter((d) => d.node === t && d.severity === 'error').length;
+                      const warn = diagnostics.filter((d) => d.node === t && d.severity === 'warning').length;
+                      return (
+                        <div key={t} className={`node-name ${activeNode === t && current === f.path ? 'on' : ''}`} onClick={() => { if (n) { setActiveNode(t); open(f.path, n.line); } }} title={`${t} · ${n?.line ?? ''}줄`}>
+                          {starts.has(t) ? <Icon name="play" size={10} className="start-ic" /> : <span className="node-bullet" />}
+                          <span className="ellipsis">{t}</span>
+                          {err > 0 && <span className="badge error">{err}</span>}
+                          {warn > 0 && <span className="badge warning">{warn}</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+              {ql && !data.files.some((f) => match(f.path) || f.nodes.some(match)) && <p className="list-empty">'{query}' 가 든 노드가 없습니다.</p>}
+              {data.files.length === 0 && <p className="list-empty">아직 대사 파일이 없습니다. 아래에서 하나 만들어 보세요.</p>}
+              {newName?.kind === '대사'
+                ? <NewInput placeholder="파일 이름 (예: 2장)" onDone={(v) => createFile('대사', v)} onCancel={() => setNewName(undefined)} />
+                : <button className="add-btn" onClick={() => setNewName({ kind: '대사', value: '' })}><Icon name="plus" size={14} />새 대사 파일</button>}
+            </div>}
+
+            {side === '인물' && <div className="list">
+              {data.characters.filter((c) => match(c.이름) || c.별칭.some(match)).map((c) => (
+                <div key={c.이름} className={`char-item ${character === c.이름 ? 'on' : ''}`} onClick={() => { setCharacter(c.이름); open(c.file, 1, '쓰기'); }} title={c.설명 || c.이름}>
+                  <span className="avatar" style={{ background: speakerColor(c.이름) }}>{c.이름.slice(0, 1)}</span>
+                  <span className="char-text">
+                    <span className="char-name">{c.이름}{dirtyPaths.has(c.file) && <span className="dirty-dot" title="저장 안 됨" />}</span>
+                    {c.설명 && <span className="char-desc">{c.설명}</span>}
+                  </span>
+                  <span className="char-count" title="대사 수">{c.lineCount}</span>
                 </div>
-                {f.nodes.map((t) => {
-                  const n = data.nodes.find((x) => x.title === t && x.file === f.path);
-                  const bad = diagnostics.filter((d) => d.node === t && d.severity !== 'info').length;
-                  return <div key={t} className="node-name" onClick={() => n && open(f.path, n.line)}>{t}{bad > 0 && <span className="badge">{bad}</span>}</div>;
-                })}
-              </div>
-            ))}
-            {newName?.kind === '대사'
-              ? <NewInput placeholder="파일 이름 (예: 2장)" onDone={(v) => createFile('대사', v)} onCancel={() => setNewName(undefined)} />
-              : <button className="add-btn" onClick={() => setNewName({ kind: '대사', value: '' })}>+ 새 대사 파일</button>}
-          </div>}
+              ))}
+              {!data.config.인물 && <p className="list-empty">story-studio.json 에 "인물" 폴더를 적으면 인물 카드를 쓸 수 있습니다.</p>}
+              {data.config.인물 && data.characters.length === 0 && <p className="list-empty">아직 인물 카드가 없습니다. 말투 점검을 하려면 카드를 만들어 보세요.</p>}
+              {data.config.인물 && (newName?.kind === '인물'
+                ? <NewInput key={newName.value} initial={newName.value} placeholder="인물 이름" onDone={(v) => createFile('인물', v)} onCancel={() => setNewName(undefined)} />
+                : <button className="add-btn" onClick={() => setNewName({ kind: '인물', value: '' })}><Icon name="plus" size={14} />새 인물</button>)}
+              <UnknownSpeakers data={data} onPick={(name) => setNewName({ kind: '인물', value: name })} />
+            </div>}
 
-          {side === '인물' && <div className="list">
-            {data.characters.map((c) => (
-              <div key={c.이름} className={`file-name ${character === c.이름 ? 'on' : ''}`} onClick={() => { setCharacter(c.이름); open(c.file, 1, '쓰기'); }}>
-                <span style={{ color: speakerColor(c.이름) }}>■</span> {c.이름} <span className="muted small">대사 {c.lineCount}</span>
-              </div>
-            ))}
-            {!data.config.인물 && <p className="muted small">story-studio.json 에 "인물" 폴더를 적으면 인물 카드를 씁니다.</p>}
-            {data.config.인물 && (newName?.kind === '인물'
-              ? <NewInput key={newName.value} initial={newName.value} placeholder="인물 이름" onDone={(v) => createFile('인물', v)} onCancel={() => setNewName(undefined)} />
-              : <button className="add-btn" onClick={() => setNewName({ kind: '인물', value: '' })}>+ 새 인물</button>)}
-            <UnknownSpeakers data={data} onPick={(name) => setNewName({ kind: '인물', value: name })} />
-          </div>}
+            {side === '판' && <Versions data={data} onSave={saveVersion} onDiff={showDiff}
+              onBaseline={async (id) => { await api('POST', '/api/baseline', { root, id }); await reload(); }} />}
+          </aside>
+          <Resizer side="left" width={sideW} onResize={setSideW} />
+        </>}
 
-          {side === '판' && <Versions data={data} onSave={saveVersion} onDiff={showDiff}
-            onBaseline={async (id) => { await api('POST', '/api/baseline', { root, id }); await reload(); }} />}
-        </aside>
-
-        <main>
-          <div className="tabs main-tabs">
-            {(['쓰기', '읽기', '흐름도', '비교'] as Main[]).map((m) => (
-              <button key={m} className={main === m ? 'on' : ''} onClick={() => (m === '비교' ? showDiff(diffFrom) : setMain(m))}>{m}</button>
-            ))}
-            <span className="grow" />
-            {buf && (main === '쓰기' || main === '읽기') && <>
-              <span className="muted small">{buf.path}{dirtyPaths.has(buf.path) ? ' · 저장 안 됨' : ''}</span>
-              <button disabled={!dirtyPaths.has(buf.path)} onClick={() => save(buf.path)}>저장 (Ctrl+S)</button>
-            </>}
-          </div>
+        <main className="center">
+          {(main === '쓰기' || main === '읽기') && buf && (
+            <div className="docbar">
+              <Icon name="file" size={14} />
+              <span className="doc-path" title={buf.path}>
+                {buf.path.split('/').slice(0, -1).map((p) => <span key={p} className="crumb">{p}<i>/</i></span>)}
+                <b>{buf.path.split('/').pop()}</b>
+              </span>
+              {isDirty
+                ? <span className="save-state dirty"><span className="dirty-dot" />저장 안 됨</span>
+                : <span className="save-state"><Icon name="check" size={12} />저장됨</span>}
+              <span className="grow" />
+              {main === '쓰기' && <button className="ghost small" onClick={() => setMain('읽기')} disabled={!buf.path.endsWith('.yarn')} title="이 파일을 대본처럼 읽기 (Alt+2)"><Icon name="book" size={14} />읽기로</button>}
+              {main === '읽기' && <button className="ghost small" onClick={() => setMain('쓰기')} title="쓰기 화면 (Alt+1)"><Icon name="pen" size={14} />쓰기로</button>}
+              <button className={isDirty ? 'primary small' : 'small'} disabled={!isDirty || saving} onClick={() => save(buf.path)} title="저장 (Ctrl+S)">
+                {saving ? '저장 중…' : '저장'}<kbd>Ctrl S</kbd>
+              </button>
+            </div>
+          )}
 
           {main === '쓰기' && (buf
             ? <div className="split">
@@ -338,43 +538,127 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                   onSave={() => save(buf.path)} jump={jump} />
                 {charInfo && buf.path === charInfo.file && <CharacterLines data={data} name={charInfo.이름} onOpen={(f, l) => open(f, l, '쓰기')} />}
               </div>
-            : <p className="muted pad">왼쪽에서 파일이나 노드를 고르세요.</p>)}
+            : <EmptyState icon="pen" title="어디부터 쓸까요?"
+                action={<button className="primary" onClick={() => setQuick(true)}><Icon name="search" size={14} />빠르게 찾기<kbd>Ctrl P</kbd></button>}>
+                왼쪽 목록에서 노드나 인물을 누르거나, 이름 몇 글자로 바로 찾아 가세요.
+              </EmptyState>)}
           {main === '읽기' && (parsed
             ? <ReadView file={parsed} diagnostics={fileDiags} onLine={(l) => open(parsed.path, l, '쓰기')} onJump={jumpToNode} />
-            : <p className="muted pad">대사 파일(.yarn)을 고르세요.</p>)}
-          {main === '흐름도' && <Graph data={{ ...data, diagnostics }} onOpen={(f, l) => open(f, l, '쓰기')} />}
+            : <EmptyState icon="book" title={buf ? '읽기 화면은 대사 파일만 보여 줍니다' : '읽을 대사 파일을 고르세요'}>
+                {buf ? `${buf.path} 는 .yarn 파일이 아닙니다. 왼쪽 '대사' 에서 파일을 고르세요.` : "왼쪽 '대사' 에서 파일이나 노드를 누르면 대본처럼 읽을 수 있습니다."}
+              </EmptyState>)}
+          {main === '흐름도' && (data.nodes.length
+            ? <Graph data={{ ...data, diagnostics }} theme={theme} onOpen={(f, l) => { setActiveNode(data.nodes.find((n) => n.file === f && n.line === l)?.title); open(f, l, '쓰기'); }} />
+            : <EmptyState icon="graph" title="아직 노드가 없습니다">대사 파일에 <code>title:</code> 로 노드를 쓰면 여기에 흐름이 그려집니다.</EmptyState>)}
           {main === '비교' && (diff
             ? <DiffView diff={diff} onOpen={(f, l) => open(f, l, '쓰기')} />
-            : <p className="muted pad">저장한 판이 없습니다. 왼쪽 '판' 에서 판을 저장하세요.</p>)}
+            : <EmptyState icon="layers" title="비교할 판이 없습니다"
+                action={<button className="primary" onClick={() => { setSideOpen(true); setSide('판'); }}><Icon name="layers" size={14} />판 저장하러 가기</button>}>
+                지금 원고를 판으로 저장해 두면, 그 뒤로 바뀐 줄을 노드마다 볼 수 있습니다.
+              </EmptyState>)}
         </main>
 
-        <aside className="checks">
-          <div className="tabs">
-            {(['all', 'error', 'warning'] as const).map((f) => <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>{f === 'all' ? '점검 전체' : SEVERITY[f]}</button>)}
-          </div>
-          <div className="list">
-            {diagnostics.filter((d) => filter === 'all' || d.severity === filter).map((d, i) => (
-              <div key={i} className={`diag ${d.severity}`} onClick={() => open(d.file, d.line, '쓰기')}>
-                <div className="where">{SEVERITY[d.severity]} · {d.file}:{d.line}{d.node ? ` · ${d.node}` : ''}</div>
-                <div>{d.message}</div>
-              </div>
-            ))}
-            {diagnostics.length === 0 && <p className="muted pad">걸린 것이 없습니다.</p>}
-            {live && <p className="muted small pad">저장하지 않은 편집 기준</p>}
-          </div>
-        </aside>
+        {checksOpen && <>
+          <Resizer side="right" width={checksW} onResize={setChecksW} />
+          <aside className="checks panel" style={{ width: checksW }}>
+            <div className="panel-head">
+              <span className="panel-title">점검</span>
+              {live && <span className="live-pill" title="저장하지 않은 편집으로 다시 점검한 결과">편집 기준</span>}
+              <span className="grow" />
+              <button className="icon-btn tiny" onClick={() => setChecksOpen(false)} title="점검 패널 접기 (Ctrl+J)"><Icon name="x" size={13} /></button>
+            </div>
+            <div className="seg sm">
+              {(['all', 'error', 'warning'] as const).map((f) => (
+                <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
+                  {f === 'all' ? '전체' : SEVERITY[f]}
+                  <span className={`seg-count ${f !== 'all' && counts[f] ? f : ''}`}>{f === 'all' ? diagnostics.length : counts[f]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="list">
+              {shownDiags.map((d, i) => (
+                <div key={i} className={`diag ${d.severity}`} onClick={() => open(d.file, d.line, '쓰기')} title="눌러서 그 줄로 가기">
+                  <Icon name={SEVERITY_ICON[d.severity]} size={14} className="diag-ic" />
+                  <div className="diag-body">
+                    <div className="diag-msg">{d.message}</div>
+                    <div className="where">{d.node ? <b>{d.node}</b> : null}{d.file.split('/').pop()}:{d.line}</div>
+                  </div>
+                </div>
+              ))}
+              {diagnostics.length === 0 && (
+                <div className="all-clear"><span className="ok-ring"><Icon name="check" size={18} /></span><b>걸린 것이 없습니다</b><span>쓰는 동안 0.5초마다 다시 점검합니다.</span></div>
+              )}
+              {diagnostics.length > 0 && shownDiags.length === 0 && <p className="list-empty">{SEVERITY[filter as 'error' | 'warning']}가 없습니다.</p>}
+            </div>
+          </aside>
+        </>}
       </div>
+
+      <StatusBar
+        file={main === '쓰기' || main === '읽기' ? buf?.path : undefined}
+        showCursor={main === '쓰기' && !!buf}
+        dirty={isDirty} dirtyCount={dirtyPaths.size} saving={saving}
+        counts={counts} live={!!live}
+        onCounts={(f) => { setFilter(f); setChecksOpen(true); }} />
+
+      {toast && <div className="toast" key={toast.id}><Icon name="check" size={14} />{toast.text}</div>}
+
+      {quick && <QuickOpen items={quickItems} onClose={() => setQuick(false)}
+        onPick={(it) => { if (it.kind === 'character') setCharacter(it.label); if (it.kind === 'node') setActiveNode(it.label); open(it.file, it.line, it.kind === 'node' && main === '읽기' ? '읽기' : '쓰기'); }} />}
     </div>
+  );
+}
+
+function StatusBar({ file, showCursor, dirty, dirtyCount, saving, counts, live, onCounts }: {
+  file?: string; showCursor: boolean; dirty: boolean; dirtyCount: number; saving: boolean;
+  counts: { error: number; warning: number; info: number }; live: boolean; onCounts: (f: 'all' | 'error' | 'warning') => void;
+}) {
+  const cursor = useCursor();
+  return (
+    <footer className="statusbar">
+      {file ? <span className="sb-item" title={file}><Icon name="file" size={12} />{file}</span> : <span className="sb-item muted">파일을 열지 않음</span>}
+      {file && <span className={`sb-item ${dirty ? 'sb-dirty' : ''}`}>{saving ? '저장 중…' : dirty ? '● 저장 안 됨' : '저장됨'}</span>}
+      {dirtyCount > (dirty ? 1 : 0) && <span className="sb-item sb-dirty" title="저장하지 않은 다른 파일이 있습니다">다른 파일 {dirtyCount - (dirty ? 1 : 0)}개 저장 안 됨</span>}
+      <span className="grow" />
+      {showCursor && cursor && <span className="sb-item">줄 {cursor.line}, 칸 {cursor.col}</span>}
+      {live && <span className="sb-item muted" title="저장하지 않은 편집으로 점검한 결과">편집 기준 점검</span>}
+      <button className={`sb-item sb-btn ${counts.error ? 'sb-error' : ''}`} onClick={() => onCounts('error')} title="오류만 보기"><Icon name="error" size={12} />{counts.error}</button>
+      <button className={`sb-item sb-btn ${counts.warning ? 'sb-warning' : ''}`} onClick={() => onCounts('warning')} title="경고만 보기"><Icon name="alert" size={12} />{counts.warning}</button>
+      <button className="sb-item sb-btn" onClick={() => onCounts('all')} title="점검 전체 보기"><Icon name="info" size={12} />{counts.info}</button>
+    </footer>
+  );
+}
+
+/** 패널 너비를 끌어서 바꾸는 손잡이 */
+function Resizer({ side, width, onResize }: { side: 'left' | 'right'; width: number; onResize: (w: number) => void }) {
+  return (
+    <div className="resizer" role="separator" aria-orientation="vertical" title="끌어서 너비 바꾸기 · 두 번 눌러 처음 너비로"
+      onDoubleClick={() => onResize(side === 'left' ? 260 : 310)}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const startX = e.clientX;
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        el.classList.add('dragging');
+        const move = (ev: PointerEvent) => {
+          const dx = ev.clientX - startX;
+          onResize(Math.round(Math.min(560, Math.max(190, side === 'left' ? width + dx : width - dx))));
+        };
+        const up = () => { el.classList.remove('dragging'); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+      }} />
   );
 }
 
 function NewInput({ placeholder, onDone, onCancel, initial = '' }: { placeholder: string; onDone: (v: string) => void; onCancel: () => void; initial?: string }) {
   const [v, setV] = useState(initial);
   return (
-    <div className="row new-input">
+    <div className="new-input">
       <input autoFocus value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') onDone(v); if (e.key === 'Escape') onCancel(); }} />
-      <button onClick={() => onDone(v)}>만들기</button>
+      <button className="primary small" onClick={() => onDone(v)} disabled={!v.trim()}>만들기</button>
+      <button className="icon-btn tiny" onClick={onCancel} title="그만두기 (Esc)"><Icon name="x" size={12} /></button>
     </div>
   );
 }
@@ -388,8 +672,14 @@ function UnknownSpeakers({ data, onPick }: { data: ProjectData; onPick: (name: s
   if (!counts.size) return null;
   return (
     <div className="unknown">
-      <div className="muted small">카드 없는 화자</div>
-      {[...counts].map(([n, c]) => <div key={n} className="node-name" onClick={() => onPick(n)}>{n} <span className="muted small">대사 {c} · 눌러서 카드 만들기</span></div>)}
+      <div className="list-label">카드 없는 화자</div>
+      {[...counts].map(([n, c]) => (
+        <div key={n} className="char-item ghosted" onClick={() => onPick(n)} title="눌러서 이 이름으로 카드 만들기">
+          <span className="avatar" style={{ background: speakerColor(n) }}>{n.slice(0, 1)}</span>
+          <span className="char-text"><span className="char-name">{n}</span><span className="char-desc">대사 {c} · 눌러서 카드 만들기</span></span>
+          <Icon name="plus" size={14} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -401,13 +691,20 @@ function CharacterLines({ data, name, onOpen }: { data: ProjectData; name: strin
   const lines = data.lines.filter((l) => l.speaker && names.has(l.speaker));
   return (
     <div className="char-lines">
-      <h4 style={{ color: speakerColor(name) }}>{name}의 대사 {lines.length}줄</h4>
+      <div className="cl-head">
+        <span className="avatar lg" style={{ background: speakerColor(name) }}>{name.slice(0, 1)}</span>
+        <div>
+          <div className="cl-name">{name}</div>
+          <div className="muted small">대사 {lines.length}줄 · 말투 맞추기용으로 모아 봤습니다</div>
+        </div>
+      </div>
       {lines.map((l, i) => (
-        <div key={i} className="r-line" onClick={() => onOpen(l.file, l.line)}>
-          <span className="muted small">{l.node}</span> <span className="say">{l.kind !== 'line' ? '(선택) ' : ''}{l.text}</span>
+        <div key={i} className="cl-line" onClick={() => onOpen(l.file, l.line)} title={`${l.file}:${l.line}`}>
+          <span className="cl-node">{l.node}</span>
+          <span className="cl-say">{l.kind !== 'line' && <span className="cl-opt">선택</span>}{l.text}</span>
         </div>
       ))}
-      {lines.length === 0 && <p className="muted">아직 대사가 없습니다.</p>}
+      {lines.length === 0 && <p className="list-empty">아직 이 인물의 대사가 없습니다.</p>}
     </div>
   );
 }
@@ -418,19 +715,25 @@ function Versions({ data, onSave, onDiff, onBaseline }: {
   const [label, setLabel] = useState('');
   return (
     <div className="list">
-      <div className="row new-input"><input value={label} placeholder="판 이름 (선택)" onChange={(e) => setLabel(e.target.value)} /></div>
-      <div className="row">
-        <button onClick={() => { onSave(label, false); setLabel(''); }}>판 저장</button>
-        <button onClick={() => { onSave(label, true); setLabel(''); }} title="지금 원고를 새 판으로 저장하고 기준판으로 삼습니다">기준판 갱신</button>
+      <div className="version-new">
+        <input value={label} placeholder="판 이름 (선택, 예: 1차 퇴고)" onChange={(e) => setLabel(e.target.value)} />
+        <div className="field-row">
+          <button className="primary" onClick={() => { onSave(label, false); setLabel(''); }} title="지금 원고를 새 판으로 남깁니다">판 저장</button>
+          <button onClick={() => { onSave(label, true); setLabel(''); }} title="지금 원고를 새 판으로 저장하고 기준판으로 삼습니다"><Icon name="star" size={13} />기준판 갱신</button>
+        </div>
+        <p className="list-hint">판은 지우지 않습니다. '비교' 는 기준판(★) 대비 지금 원고입니다.</p>
       </div>
-      <p className="muted small">판은 지우지 않습니다. '비교' 는 기준판(★) 대비 지금 원고입니다.</p>
+      {data.versions.length === 0 && <p className="list-empty">아직 저장한 판이 없습니다.</p>}
       {[...data.versions].reverse().map((v) => (
-        <div key={v.id} className="version">
-          <div>{v.id === data.baseline ? '★ ' : ''}<b>{v.label || '(이름 없음)'}</b></div>
+        <div key={v.id} className={`version ${v.id === data.baseline ? 'is-base' : ''}`}>
+          <div className="version-title">
+            {v.id === data.baseline && <span className="base-pill"><Icon name="star" size={11} />기준판</span>}
+            <b>{v.label || '(이름 없음)'}</b>
+          </div>
           <div className="muted small">{fmtDate(v.createdAt)} · 파일 {v.files.length}</div>
-          <div className="row">
+          <div className="field-row">
             <button className="small" onClick={() => onDiff(v.id)}>지금과 비교</button>
-            {v.id !== data.baseline && <button className="small" onClick={() => onBaseline(v.id)}>기준판으로</button>}
+            {v.id !== data.baseline && <button className="small ghost" onClick={() => onBaseline(v.id)}>기준판으로</button>}
           </div>
         </div>
       ))}
