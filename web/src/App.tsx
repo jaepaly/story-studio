@@ -17,6 +17,10 @@ import { ExportButton, ExportDialog } from './ExportDialog';
 // 쓰기 도움: 자동 완성용 프로젝트 정보, 노드 이름 바꾸기
 import { useAssistContext } from './assist/context';
 import { NodeMenu, RenameDialog, RenameNodeButton, type RenamedFile } from './assist/Rename';
+// AI 연결: 메모 탭 위 AI 막대, 메모 카드 안 후보, 줄 끝 '후보' 표시
+import { useAi } from './ai/useAi';
+import { AiBar } from './ai/AiBar';
+import { aiEditorExtension, type AiLineMark } from './ai/editorAi';
 
 /** content·saved 는 줄바꿈을 \n 으로 맞춘 글. 저장할 때 원래 줄바꿈(eol)으로 되돌린다. */
 interface Buffer { path: string; content: string; saved: string; hash: string; eol: string }
@@ -410,6 +414,29 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
   const notesUi = useNotesUi({ root, buffers, current, main, notify: setNotice, open,
     showPanel: () => { setChecksOpen(true); setRightTab('메모'); } });
 
+  // ---- AI 연결 (ai/) ----
+  const ai = useAi({ root, notes: notesUi.state.notes, notify: setNotice });
+  const focusNoteRef = useRef((_id: string) => {});
+  focusNoteRef.current = (id: string) => {
+    setChecksOpen(true); setRightTab('메모');
+    // 같은 카드를 다시 눌러도 스크롤·포커스가 다시 되게 한 번 비운다
+    notesUi.state.setFocusId(undefined);
+    requestAnimationFrame(() => notesUi.state.setFocusId(id));
+  };
+  const aiMarks: AiLineMark[] = useMemo(() => {
+    const out: AiLineMark[] = [];
+    for (const [id, s] of ai.suggestions) {
+      const n = notesUi.state.notes.find((x) => x.id === id);
+      if (n && n.file === current && !n.resolved.missingFile) out.push({ line: n.resolved.line, noteId: id, count: s.candidates.length });
+    }
+    return out;
+  }, [ai.suggestions, notesUi.state.notes, current]);
+  const aiKey = aiMarks.map((m) => `${m.line}:${m.noteId}:${m.count}`).join('|');
+  const editorExtra = useMemo(() => [notesUi.editorExtra, aiEditorExtension(aiMarks, (id) => focusNoteRef.current(id))],
+    [notesUi.editorExtra, aiKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const readNotes = useMemo(() => ({ ...notesUi.readNotes, ai: new Map(aiMarks.map((m) => [m.line, m])) }),
+    [notesUi.readNotes, aiKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const createFile = async (kind: '대사' | '인물', name: string) => {
     if (!data || !name.trim()) return;
     const n = name.trim();
@@ -655,7 +682,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
             ? <div className="split">
                 <Editor docKey={buf.path} value={buf.content} kind={buf.path.endsWith('.yarn') ? 'yarn' : 'text'} diagnostics={fileDiags}
                   onChange={(v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } }))}
-                  onSave={() => save(buf.path)} jump={jump} extra={notesUi.editorExtra} assist={assist} />
+                  onSave={() => save(buf.path)} jump={jump} extra={editorExtra} assist={assist} />
                 {charInfo && buf.path === charInfo.file && <CharacterLines data={data} name={charInfo.이름} onOpen={(f, l) => open(f, l, '쓰기')} />}
               </div>
             : <EmptyState icon="pen" title="어디부터 쓸까요?"
@@ -663,7 +690,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                 왼쪽 목록에서 노드나 인물을 누르거나, 이름 몇 글자로 바로 찾아 가세요.
               </EmptyState>)}
           {main === '읽기' && (parsed
-            ? <ReadView file={parsed} diagnostics={fileDiags} onLine={(l) => open(parsed.path, l, '쓰기')} onJump={jumpToNode} notes={notesUi.readNotes} />
+            ? <ReadView file={parsed} diagnostics={fileDiags} onLine={(l) => open(parsed.path, l, '쓰기')} onJump={jumpToNode} notes={readNotes} />
             : <EmptyState icon="book" title={buf ? '읽기 화면은 대사 파일만 보여 줍니다' : '읽을 대사 파일을 고르세요'}>
                 {buf ? `${buf.path} 는 .yarn 파일이 아닙니다. 왼쪽 '대사' 에서 파일을 고르세요.` : "왼쪽 '대사' 에서 파일이나 노드를 누르면 대본처럼 읽을 수 있습니다."}
               </EmptyState>)}
@@ -671,7 +698,9 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
             ? <Graph data={{ ...data, diagnostics }} theme={theme} onOpen={(f, l) => { setActiveNode(data.nodes.find((n) => n.file === f && n.line === l)?.title); open(f, l, '쓰기'); }} />
             : <EmptyState icon="graph" title="아직 노드가 없습니다">대사 파일에 <code>title:</code> 로 노드를 쓰면 여기에 흐름이 그려집니다.</EmptyState>)}
           {main === '비교' && (diff
-            ? <DiffView diff={diff} onOpen={(f, l) => open(f, l, '쓰기')} />
+            ? <DiffView diff={diff} onOpen={(f, l) => open(f, l, '쓰기')}
+                fromLabel={diffFrom ? data.versions.find((v) => v.id === diffFrom)?.label || undefined : undefined}
+                onBaseline={diffFrom && diffFrom !== data.baseline ? () => showDiff() : undefined} />
             : <EmptyState icon="layers" title="비교할 판이 없습니다"
                 action={<button className="primary" onClick={() => { setSideOpen(true); setSide('판'); }}><Icon name="layers" size={14} />판 저장하러 가기</button>}>
                 지금 원고를 판으로 저장해 두면, 그 뒤로 바뀐 줄을 노드마다 볼 수 있습니다.
@@ -689,7 +718,11 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
               <span className="grow" />
               <button className="icon-btn tiny" onClick={() => setChecksOpen(false)} title="점검 패널 접기 (Ctrl+J)"><Icon name="x" size={13} /></button>
             </div>
-            {rightTab === '메모' && <NotesPanel state={notesUi.state} current={current} onJump={notesUi.jump} onOpenFile={(f, l) => open(f, l, '쓰기')} />}
+            {rightTab === '메모' && <NotesPanel state={notesUi.state} current={current} onJump={notesUi.jump} onOpenFile={(f, l) => open(f, l, '쓰기')}
+              ai={ai}
+              aiBar={(visibleOpen) => <AiBar ai={ai} root={root} visibleOpen={visibleOpen} notes={notesUi.state.notes} dirtyPaths={[...dirtyPaths]}
+                onShowDiff={(v) => showDiff(v)} onOpen={(f, l) => open(f, l, '쓰기')} onFocusNote={(id) => focusNoteRef.current(id)}
+                onReverted={() => { if (main === '비교') showDiff(diffFrom); }} />} />}
             {rightTab === '점검' && <>
             <div className="seg sm">
               {(['all', 'error', 'warning'] as const).map((f) => (
