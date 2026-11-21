@@ -1,7 +1,7 @@
 // CodeMirror 편집기. Yarn 문법 색칠, 점검 결과 밑줄, Ctrl+S 저장.
 import { useEffect, useRef } from 'react';
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
-import { EditorState, Compartment, type Extension } from '@codemirror/state';
+import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, Decoration } from '@codemirror/view';
+import { EditorState, Compartment, RangeSetBuilder, type Extension } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { setDiagnostics, lintGutter, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
@@ -117,15 +117,54 @@ export interface EditorProps {
   extra?: Extension;
   /** .yarn 자동 완성·삽입 단추에 쓰는 프로젝트 정보 */
   assist?: AssistContext;
+  /** 읽기 전용(블록 편집기 옆 원고 패널) */
+  readOnly?: boolean;
+  /** 이 줄들(포함)을 강조하고 보이게 한다(블록 편집기에서 고른 블록) */
+  highlight?: { from: number; to: number };
+  /** 사람이 커서를 옮긴 줄(블록 고르기 연동) */
+  onCursorLine?: (line: number) => void;
+  /** 상태 표시줄에 커서 위치를 알릴지(기본 예) */
+  reportsCursor?: boolean;
+  /** 위쪽 삽입 단추 막대(기본 예) */
+  toolbar?: boolean;
 }
 
-export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKey, extra, assist }: EditorProps) {
+/** 고른 블록 줄 강조 */
+function highlightExt(h: { from: number; to: number } | undefined): Extension {
+  if (!h) return [];
+  return EditorView.decorations.of((v) => {
+    const b = new RangeSetBuilder<Decoration>();
+    const doc = v.state.doc;
+    const from = Math.max(1, h.from); const to = Math.min(doc.lines, h.to);
+    for (let n = from; n <= to; n++) {
+      const cls = `cm-bk-hl${n === from ? ' first' : ''}${n === to ? ' last' : ''}`;
+      b.add(doc.line(n).from, doc.line(n).from, Decoration.line({ class: cls }));
+    }
+    return b.finish();
+  });
+}
+
+/** 바뀐 곳만 바꾸는 변경(앞뒤 같은 부분은 두어 스크롤·커서·메모 표시가 흔들리지 않게) */
+function minimalChange(a: string, b: string) {
+  let p = 0;
+  const n = Math.min(a.length, b.length);
+  while (p < n && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+  let s = 0;
+  while (s < n - p && a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)) s++;
+  return { from: p, to: a.length - s, insert: b.slice(p, b.length - s) };
+}
+
+export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKey, extra, assist, readOnly = false, highlight, onCursorLine, reportsCursor = true, toolbar = true }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
-  const cbs = useRef({ onChange, onSave });
-  cbs.current = { onChange, onSave };
+  const cbs = useRef({ onChange, onSave, onCursorLine, reportsCursor });
+  cbs.current = { onChange, onSave, onCursorLine, reportsCursor };
   const lang = useRef(new Compartment());
   const extraSlot = useRef(new Compartment());
+  const roSlot = useRef(new Compartment());
+  const hlSlot = useRef(new Compartment());
+  /** 바깥 값으로 맞추는 중(이때 생긴 변경은 onChange 로 돌려보내지 않는다) */
+  const syncing = useRef(false);
   const assistRef = useRef(assist ?? EMPTY_CONTEXT);
   assistRef.current = assist ?? EMPTY_CONTEXT;
   const getAssist = useRef(() => assistRef.current).current;
@@ -144,17 +183,23 @@ export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKe
           ]),
           lang.current.of(kind === 'yarn' ? [yarnLang, syntaxHighlighting(yarnStyle)] : []),
           extraSlot.current.of(extra ?? []),
+          roSlot.current.of(EditorState.readOnly.of(readOnly)),
+          hlSlot.current.of(highlightExt(highlight)),
           kind === 'yarn' ? assistExtensions(getAssist) : [],
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) cbs.current.onChange(u.state.doc.toString());
-            if (u.docChanged || u.selectionSet) reportCursor(u.view);
+            if (u.docChanged && !syncing.current) cbs.current.onChange(u.state.doc.toString());
+            if ((u.docChanged || u.selectionSet) && cbs.current.reportsCursor) reportCursor(u.view);
+            // 사람이 누르거나 화살표로 옮긴 커서만(바깥 값 맞추기는 빼고)
+            if (u.selectionSet && !syncing.current && u.view.hasFocus && cbs.current.onCursorLine) {
+              cbs.current.onCursorLine(u.state.doc.lineAt(u.state.selection.main.head).number);
+            }
           }),
         ],
       }),
     });
     view.current = v;
-    reportCursor(v);
-    return () => { v.destroy(); setCursor(undefined); };
+    if (reportsCursor) reportCursor(v);
+    return () => { v.destroy(); if (cbs.current.reportsCursor) setCursor(undefined); };
     // 문서가 바뀌면(다른 파일) 편집기를 새로 만든다: 되돌리기 기록이 섞이지 않게
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docKey]);
@@ -163,9 +208,24 @@ export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKe
   useEffect(() => {
     const v = view.current;
     if (v && v.state.doc.toString() !== value) {
-      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value } });
+      syncing.current = true;
+      try { v.dispatch({ changes: minimalChange(v.state.doc.toString(), value) }); } finally { syncing.current = false; }
     }
   }, [value]);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: roSlot.current.reconfigure(EditorState.readOnly.of(readOnly)) });
+  }, [readOnly]);
+
+  // 고른 블록 강조: 줄이 안 보이면 보이게(이 편집기에 커서가 있을 때는 사람이 옮기는 중이니 그대로)
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    v.dispatch({ effects: hlSlot.current.reconfigure(highlightExt(highlight)) });
+    if (!highlight || v.hasFocus) return;
+    const n = Math.min(Math.max(highlight.from, 1), v.state.doc.lines);
+    v.dispatch({ effects: EditorView.scrollIntoView(v.state.doc.line(n).from, { y: 'center' }) });
+  }, [highlight?.from, highlight?.to, value]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const v = view.current;
@@ -195,7 +255,7 @@ export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKe
 
   return (
     <div className="assist-col">
-      {kind === 'yarn' && <AssistToolbar getView={() => view.current} ctx={assist ?? EMPTY_CONTEXT} />}
+      {kind === 'yarn' && toolbar && !readOnly && <AssistToolbar getView={() => view.current} ctx={assist ?? EMPTY_CONTEXT} />}
       <div className="editor" ref={host} />
     </div>
   );

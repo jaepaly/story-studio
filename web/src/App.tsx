@@ -22,6 +22,8 @@ import { NodeMenu, RenameDialog, RenameNodeButton, type RenamedFile } from './as
 import { useAi } from './ai/useAi';
 import { AiBar } from './ai/AiBar';
 import { aiEditorExtension, type AiLineMark } from './ai/editorAi';
+// 쓰기 탭: 블록 편집기 + Yarn 원고 (blocks/)
+import { WritePane, WriteModeSwitch, type WriteMode } from './blocks/WritePane';
 
 /** content·saved 는 줄바꿈을 \n 으로 맞춘 글. 저장할 때 원래 줄바꿈(eol)으로 되돌린다. */
 interface Buffer { path: string; content: string; saved: string; hash: string; eol: string }
@@ -273,6 +275,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
   const [checksOpen, setChecksOpen] = usePersistent('ss.checksOpen', true);
   const [sideW, setSideW] = usePersistent('ss.sideW', 260);
   const [checksW, setChecksW] = usePersistent('ss.checksW', 310);
+  const [writeMode, setWriteMode] = usePersistent<WriteMode>('ss.writeMode', '나란히');
   const { theme } = useTheme();
   const bufRef = useRef(buffers);
   bufRef.current = buffers;
@@ -681,6 +684,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
               {isDirty
                 ? <span className="save-state dirty"><span className="dirty-dot" />저장 안 됨{onlyPositionsChanged(buf.saved, buf.content) && <span className="muted" title="흐름도에서 노드를 옮겨 position: 머리글만 바뀌었습니다"> (노드 위치만)</span>}</span>
                 : <span className="save-state"><Icon name="check" size={12} />저장됨</span>}
+              {main === '쓰기' && buf.path.endsWith('.yarn') && <WriteModeSwitch mode={writeMode} setMode={setWriteMode} />}
               <span className="grow" />
               {main === '쓰기' && <NoteHereButton onAdd={notesUi.addAt} />}
               {main === '쓰기' && <RenameNodeButton parsed={parsed} onRename={setRenameFrom} />}
@@ -694,9 +698,15 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
 
           {main === '쓰기' && (buf
             ? <div className="split">
-                <Editor docKey={buf.path} value={buf.content} kind={buf.path.endsWith('.yarn') ? 'yarn' : 'text'} diagnostics={fileDiags}
-                  onChange={(v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } }))}
-                  onSave={() => save(buf.path)} jump={jump} extra={editorExtra} assist={assist} />
+                {buf.path.endsWith('.yarn')
+                  // 블록으로 쓰면 buffer 글의 그 줄만 바뀐다(저장 안 됨). 오른쪽은 그 글 그대로(Yarn 원고)
+                  ? <WritePane key={buf.path} mode={writeMode} path={buf.path} source={buf.content} saved={buf.saved} diagnostics={fileDiags} assist={assist}
+                      notes={readNotes} editorExtra={editorExtra} jump={jump}
+                      onChange={(v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } }))}
+                      onSave={() => save(buf.path)} onRename={setRenameFrom} onOpenNode={jumpToNode} onAddNote={notesUi.addAt} />
+                  : <Editor docKey={buf.path} value={buf.content} kind="text" diagnostics={fileDiags}
+                      onChange={(v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } }))}
+                      onSave={() => save(buf.path)} jump={jump} extra={editorExtra} assist={assist} />}
                 {charInfo && buf.path === charInfo.file && <CharacterLines data={data} name={charInfo.이름} onOpen={(f, l) => open(f, l, '쓰기')} />}
               </div>
             : <EmptyState icon="pen" title="어디부터 쓸까요?"
@@ -704,11 +714,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                 왼쪽 목록에서 노드나 인물을 누르거나, 이름 몇 글자로 바로 찾아 가세요.
               </EmptyState>)}
           {main === '읽기' && (parsed
-            ? <ReadView file={parsed} diagnostics={fileDiags} onLine={(l) => open(parsed.path, l, '쓰기')} onJump={jumpToNode} notes={readNotes}
-                // 읽기 화면에서 고치기: 쓰기 화면에서 친 것과 같게 buffer 만 바꾸고(저장 안 됨), Ctrl+S 로 저장
-                edit={buf && { source: buf.content, saved: buf.saved, assist,
-                  onChange: (v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } })),
-                  onSave: () => save(buf.path) }} />
+            ? <ReadView file={parsed} diagnostics={fileDiags} onLine={(l) => open(parsed.path, l, '쓰기')} onJump={jumpToNode} notes={readNotes} />
             : <EmptyState icon="book" title={buf ? '읽기 화면은 대사 파일만 보여 줍니다' : '읽을 대사 파일을 고르세요'}>
                 {buf ? `${buf.path} 는 .yarn 파일이 아닙니다. 왼쪽 '대사' 에서 파일을 고르세요.` : "왼쪽 '대사' 에서 파일이나 노드를 누르면 대본처럼 읽을 수 있습니다."}
               </EmptyState>)}
