@@ -84,7 +84,7 @@ export function AiBar({ ai, root, visibleOpen, notes, dirtyPaths, onShowDiff, on
         </button>
         <button className="small" disabled={!!aiBlock || !!ai.busy} onClick={() => setConfirmTask(true)}
           title={aiBlock ?? '큰 수정(분기 추가 등)을 맡깁니다. AI 가 파일을 직접 고칩니다'}>맡기기</button>
-        <button className="small ghost" disabled={!!need || !me.installed || !!ai.busy} onClick={ai.handoff}
+        <button className="small ghost" disabled={!!need || !me.installed || !!ai.busy} onClick={() => ai.handoff()}
           title={need ?? (!me.installed ? me.reason : ai.status?.orca.installed ? 'Orca 탭에 에이전트를 띄워 길게 주고받습니다' : '터미널 창에 에이전트를 띄워 길게 주고받습니다')}>
           <Icon name="terminal" size={13} />이어 하기
         </button>
@@ -103,6 +103,15 @@ export function AiBar({ ai, root, visibleOpen, notes, dirtyPaths, onShowDiff, on
           <button className="small ghost" onClick={() => onFocusNote([...ai.suggestions.keys()][0]!)}>보기</button>
           <button className="small ghost" onClick={ai.dismissAll}>모두 버리기</button>
         </div>
+      )}
+
+      {ai.askRegister && (
+        <Confirm title="Orca 에 이 폴더를 등록할까요?" confirm="등록하고 열기" onClose={() => ai.setAskRegister(false)}
+          onConfirm={() => ai.handoff('yes')}>
+          <p>이 프로젝트 폴더가 Orca 에 아직 없습니다. 등록하면 Orca 왼쪽 목록에 이 폴더가 생기고, 그 안에 {AGENT_LABEL[ai.agent]} 탭이 열립니다.</p>
+          <p className="muted">등록하지 않으려면 아래 '터미널 창으로'를 누르세요. 새 명령 창에서 같은 지시문으로 시작합니다.</p>
+          <div style={{ marginTop: 8 }}><button className="small ghost" onClick={() => ai.handoff('no')}>터미널 창으로</button></div>
+        </Confirm>
       )}
 
       {confirmTask && (

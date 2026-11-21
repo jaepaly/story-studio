@@ -212,7 +212,7 @@ describe('되살리기(revert)', () => {
   it('노드 하나만 판에서 되살리고 다른 노드는 둔다', () => {
     const root = makeProject();
     const p = loadProject(root);
-    const v = saveVersion(p, 'AI 보내기 전 10:00');
+    const v = saveVersion(p, 'AI 맡기기 전 10:00');
     const abs = path.join(root, 'dialogue', '1장.yarn');
     fs.writeFileSync(abs, fs.readFileSync(abs, 'utf8').replace('적발. 피의자 73번.', '바꿈1').replace('규칙이라서다.', '바꿈2\n파이몬: 새 줄'));
     revertFromVersion(p, abs, 'dialogue/1장.yarn', v.id, '판72');
@@ -361,7 +361,7 @@ describe('작업 흐름(가짜 에이전트)', () => {
     expect(done.error).toBeUndefined();
     expect(done.state).toBe('done');
     expect(done.events.map((e) => e.text)).toEqual(expect.arrayContaining(['1장.yarn · 여는_장면 고치는 중']));
-    expect(done.task!.versionId).toContain('AI-보내기-전');
+    expect(done.task!.versionId).toContain('AI-맡기기-전');
     expect(done.task!.changedFiles).toEqual(['dialogue/1장.yarn']);
     expect(done.task!.outsideNotes.map((o) => o.text)).toEqual(['- 안드로말리우스: 규칙이라서다.', '+ 안드로말리우스: 규칙이다.']);
     expect(done.task!.replies).toEqual([{ noteId: a, text: '거만한 말투로 바꿈' }]);

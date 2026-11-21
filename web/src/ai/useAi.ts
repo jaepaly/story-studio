@@ -220,14 +220,21 @@ export function useAi({ root, notes, notify }: Options) {
   }, [root, notify]);
 
   // ---- 이어 하기 · 복사 ----
-  const handoff = useCallback(async () => {
+  /** Orca 에 등록되지 않은 폴더라 등록할지 물어야 할 때 true */
+  const [askRegister, setAskRegister] = useState(false);
+  const handoff = useCallback(async (orcaRegister?: 'yes' | 'no') => {
     const noteIds = [...selected];
     if (!noteIds.length) { notify({ kind: 'error', text: '먼저 메모를 골라 주세요.' }); return; }
     setBusy('handoff');
     try {
-      const r = await aiApi.handoff({ root, agent, noteIds, fromJob: current?.id });
+      const r = await aiApi.handoff({ root, agent, noteIds, fromJob: current?.id, orcaRegister });
+      setAskRegister(false);
       notify({ kind: 'ok', text: r.via === 'orca' ? 'Orca 탭을 열었습니다.' : '터미널 창을 열었습니다.' });
-    } catch (e) { notify({ kind: 'error', text: `이어 하기를 열지 못했습니다: ${(e as Error).message}` }); }
+    } catch (e) {
+      if ((e as { status?: number }).status === 428) { setAskRegister(true); return; }
+      setAskRegister(false);
+      notify({ kind: 'error', text: `이어 하기를 열지 못했습니다: ${(e as Error).message}` });
+    }
     finally { setBusy(undefined); }
   }, [selected, root, agent, current, notify]);
 
@@ -255,7 +262,7 @@ export function useAi({ root, notes, notify }: Options) {
     selected, toggle, selectOnly, openIds, extra, setExtra,
     current, start, cancel, closeCurrent, busy,
     suggestions, pending, stale, dismiss, dismissAll, apply, candidateIds,
-    revert, handoff, copy,
+    revert, handoff, copy, askRegister, setAskRegister,
   };
 }
 

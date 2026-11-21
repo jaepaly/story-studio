@@ -6,7 +6,7 @@ import { applyNoteOp, NotesError } from '../notesStore.js';
 import { getAiStatus } from './agents.js';
 import { buildContext } from './context.js';
 import { applyLine, EditError, revertFromVersion } from './edit.js';
-import { launchHandoff } from './handoff.js';
+import { launchHandoff, NeedsOrcaRegister } from './handoff.js';
 import { copyPrompt, handoffPrompt } from './prompts.js';
 import { cancelJob, getJob, JobError, startJob, subscribeJob } from './runner.js';
 import type { AgentId, ApplyRequest, HandoffRequest, Job, RevertRequest, SuggestRequest, TaskRequest } from './types.js';
@@ -119,7 +119,9 @@ export function aiRoutes({ projectRoot, inside, HttpError }: Deps): Record<strin
         const from = typeof b.fromJob === 'string' && b.fromJob ? getJob(b.fromJob) : undefined;
         return handoffPrompt(ctx, from);
       });
-      try { return await launchHandoff(agentOf(b.agent), root, prompt); } catch (e) {
+      const reg = b.orcaRegister === 'yes' || b.orcaRegister === 'no' ? b.orcaRegister : undefined;
+      try { return await launchHandoff(agentOf(b.agent), root, prompt, reg); } catch (e) {
+        if (e instanceof NeedsOrcaRegister) throw new HttpError(428, e.message, { needsRegister: true, root, prompt });
         throw new HttpError(502, `${(e as Error).message} 지시문은 복사해서 붙여 넣으세요.`, { prompt });
       }
     },

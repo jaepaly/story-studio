@@ -80,15 +80,25 @@ function parseJson(text: string): any {
   try { return JSON.parse(text); } catch { return undefined; }
 }
 
-export async function launchHandoff(agent: AgentId, root: string, prompt: string): Promise<HandoffResult> {
+export class NeedsOrcaRegister extends Error {
+  constructor() { super('이 폴더가 Orca 에 등록돼 있지 않습니다.'); }
+}
+
+/** register: 등록 안 된 폴더를 어떻게 할지. 비우면 NeedsOrcaRegister 를 던져 사용자에게 묻게 한다 */
+export async function launchHandoff(agent: AgentId, root: string, prompt: string, register?: 'yes' | 'no'): Promise<HandoffResult> {
+  const orca = register === 'no' ? undefined : resolveCommand('orca');
+  let orcaProblem = '';
+  let list: { ok: boolean; out: string } | undefined;
+  let repo: OrcaRepo | undefined;
+  if (orca) {
+    list = await run(orca, ['repo', 'list', '--json']);
+    const repos: OrcaRepo[] = parseJson(list.out)?.result?.repos ?? [];
+    repo = list.ok ? findOrcaRepo(repos, root) : undefined;
+    if (list.ok && !repo && register !== 'yes') throw new NeedsOrcaRegister();
+  }
   const file = writeHandoffFile(prompt);
   const short = shortPrompt(file);
-  const orca = resolveCommand('orca');
-  let orcaProblem = '';
-  if (orca) {
-    const list = await run(orca, ['repo', 'list', '--json']);
-    const repos: OrcaRepo[] = parseJson(list.out)?.result?.repos ?? [];
-    let repo = list.ok ? findOrcaRepo(repos, root) : undefined;
+  if (orca && list) {
     if (list.ok && !repo) {
       const add = await run(orca, orcaRepoAddArgs(root));
       if (add.ok) repo = { path: root };

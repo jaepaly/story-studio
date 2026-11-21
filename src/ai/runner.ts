@@ -466,7 +466,7 @@ function hhmm(d: Date) { return `${String(d.getHours()).padStart(2, '0')}:${Stri
 
 async function runTask(e: Entry, cmd: Command, ctx: BuiltContext, extra: string | undefined, sessionId: string | undefined, timeoutMs: number) {
   const root = ctx.project.root;
-  const version = saveVersion(ctx.project, `AI 보내기 전 ${hhmm(runnerDeps.now())}`);
+  const version = saveVersion(ctx.project, `AI 맡기기 전 ${hhmm(runnerDeps.now())}`);
   emit(e, 'info', `보내기 전 판을 저장했습니다: ${version.label}`);
   const before = snapshotEditable(root);
   const noteLines = new Map<string, Set<number>>();

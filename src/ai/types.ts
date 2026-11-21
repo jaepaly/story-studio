@@ -95,7 +95,11 @@ export interface ApplyRequest {
   text: string;
 }
 export interface RevertRequest { root: string; versionId: string; file: string; /** 비우면 파일 전체 */ node?: string }
-export interface HandoffRequest { root: string; agent: AgentId; noteIds: string[]; /** 이어 받을 앞 작업 */ fromJob?: string }
+export interface HandoffRequest {
+  root: string; agent: AgentId; noteIds: string[]; /** 이어 받을 앞 작업 */ fromJob?: string;
+  /** 이 폴더가 Orca 에 등록돼 있지 않을 때: 'yes' 등록하고 Orca 로, 'no' Orca 를 건너뛰고 터미널로. 비우면 서버가 428 { needsRegister: true } 로 묻는다 */
+  orcaRegister?: 'yes' | 'no';
+}
 export interface HandoffResult { via: 'orca' | 'terminal'; detail: string; /** 붙여 넣기용으로도 돌려준다 */ prompt: string }
 
 // ---- API (모두 X-Story-Studio: 1 헤더) ----
