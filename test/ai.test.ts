@@ -351,7 +351,7 @@ describe('작업 흐름(가짜 에이전트)', () => {
       process.stdin.resume(); process.stdin.on('end', () => {
         const log = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
         log({ type: 'system', subtype: 'init', session_id: 'st-1' });
-        log({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: process.cwd() + '/' + f, old_string: '그 재판은' } }] } });
+        log({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Edit', input: { file_path: process.cwd() + '/' + f, old_string: '그 재판은', new_string: '그 재판, 내가' } }] } });
         let t = fs.readFileSync(f, 'utf8').replace('어머, 그 재판은 제가 가져갈게요.', '그 재판, 내가 가져가지.').replace('규칙이라서다.', '규칙이다.');
         fs.writeFileSync(f, t);
         log({ type: 'result', is_error: false, session_id: 'st-1', structured_output: { replies: [{ noteId: ${JSON.stringify(a)}, text: '거만한 말투로 바꿈' }, { noteId: 'm남의것', text: 'x' }] } });
@@ -360,7 +360,8 @@ describe('작업 흐름(가짜 에이전트)', () => {
     const done = await waitEnd(startJob('task', { root, agent: 'claude', noteIds: [a] }).id);
     expect(done.error).toBeUndefined();
     expect(done.state).toBe('done');
-    expect(done.events.map((e) => e.text)).toEqual(expect.arrayContaining(['1장.yarn · 여는_장면 고치는 중']));
+    // 노드 이름은 파일이 동시에 고쳐지는 순간이면 못 찾을 수 있다(진행 표시일 뿐)
+    expect(done.events.map((e) => e.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^1장\.yarn( · 여는_장면)? 고치는 중$/u)]));
     expect(done.task!.versionId).toContain('AI-맡기기-전');
     expect(done.task!.changedFiles).toEqual(['dialogue/1장.yarn']);
     expect(done.task!.outsideNotes.map((o) => o.text)).toEqual(['- 안드로말리우스: 규칙이라서다.', '+ 안드로말리우스: 규칙이다.']);

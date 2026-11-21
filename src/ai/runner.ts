@@ -132,12 +132,14 @@ function relName(root: string | undefined, p: string): string {
   return p.split('\\').join('/');
 }
 
-/** Edit 의 old_string 이 든 노드 제목(위로 올라가며 가장 가까운 title: 줄) */
-function nodeOfEdit(root: string | undefined, file: string, oldString: unknown): string | undefined {
+/** Edit 이 고치는 노드 제목(위로 올라가며 가장 가까운 title: 줄).
+ *  이 줄을 읽을 때 이미 고쳐졌을 수 있어, old_string 이 없으면 new_string 으로 찾는다 */
+function nodeOfEdit(root: string | undefined, file: string, oldString: unknown, newString?: unknown): string | undefined {
   if (!root || typeof oldString !== 'string' || !oldString || !file.endsWith('.yarn')) return undefined;
   try {
     const content = fs.readFileSync(path.isAbsolute(file) ? file : path.join(root, file), 'utf8');
-    const at = content.indexOf(oldString);
+    let at = content.indexOf(oldString);
+    if (at < 0 && typeof newString === 'string' && newString) at = content.indexOf(newString);
     if (at < 0) return undefined;
     const before = content.slice(0, at).split(/\r\n|\r|\n/u);
     for (let i = before.length - 1; i >= 0; i--) {
@@ -153,7 +155,7 @@ function describeTool(name: string, input: any, root?: string): string | undefin
   switch (name) {
     case 'Read': return `${shortName(file)} 읽는 중`;
     case 'Edit': case 'MultiEdit': {
-      const node = nodeOfEdit(root, file, input.old_string ?? input.edits?.[0]?.old_string);
+      const node = nodeOfEdit(root, file, input.old_string ?? input.edits?.[0]?.old_string, input.new_string ?? input.edits?.[0]?.new_string);
       return `${shortName(file)}${node ? ` · ${node}` : ''} 고치는 중`;
     }
     case 'Write': return `${shortName(file)} 쓰는 중`;
