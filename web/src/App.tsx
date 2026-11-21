@@ -11,6 +11,7 @@ import { Icon, type IconName } from './icons';
 import { THEME_LABEL, usePersistent, useCursor, useTheme } from './prefs';
 import { Play } from './Play';
 import { fmtDate, speakerColor } from './util';
+import { useNotesUi, NotesPanel, RightTabs, NoteHereButton } from './notes';
 
 /** content·saved 는 줄바꿈을 \n 으로 맞춘 글. 저장할 때 원래 줄바꿈(eol)으로 되돌린다. */
 interface Buffer { path: string; content: string; saved: string; hash: string; eol: string }
@@ -310,6 +311,11 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
     } catch (e) { setNotice({ kind: 'error', text: (e as Error).message }); }
   };
 
+  // ---- 줄 메모 (notes/) ----
+  const [rightTab, setRightTab] = usePersistent<'점검' | '메모'>('ss.rightTab', '점검');
+  const notesUi = useNotesUi({ root, buffers, current, main, notify: setNotice, open,
+    showPanel: () => { setChecksOpen(true); setRightTab('메모'); } });
+
   const createFile = async (kind: '대사' | '인물', name: string) => {
     if (!data || !name.trim()) return;
     const n = name.trim();
@@ -525,6 +531,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                 ? <span className="save-state dirty"><span className="dirty-dot" />저장 안 됨</span>
                 : <span className="save-state"><Icon name="check" size={12} />저장됨</span>}
               <span className="grow" />
+              {main === '쓰기' && <NoteHereButton onAdd={notesUi.addAt} />}
               {main === '쓰기' && <button className="ghost small" onClick={() => setMain('읽기')} disabled={!buf.path.endsWith('.yarn')} title="이 파일을 대본처럼 읽기 (Alt+2)"><Icon name="book" size={14} />읽기로</button>}
               {main === '읽기' && <button className="ghost small" onClick={() => setMain('쓰기')} title="쓰기 화면 (Alt+1)"><Icon name="pen" size={14} />쓰기로</button>}
               <button className={isDirty ? 'primary small' : 'small'} disabled={!isDirty || saving} onClick={() => save(buf.path)} title="저장 (Ctrl+S)">
@@ -537,7 +544,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
             ? <div className="split">
                 <Editor docKey={buf.path} value={buf.content} kind={buf.path.endsWith('.yarn') ? 'yarn' : 'text'} diagnostics={fileDiags}
                   onChange={(v) => setBuffers((m) => ({ ...m, [buf.path]: { ...m[buf.path]!, content: v } }))}
-                  onSave={() => save(buf.path)} jump={jump} />
+                  onSave={() => save(buf.path)} jump={jump} extra={notesUi.editorExtra} />
                 {charInfo && buf.path === charInfo.file && <CharacterLines data={data} name={charInfo.이름} onOpen={(f, l) => open(f, l, '쓰기')} />}
               </div>
             : <EmptyState icon="pen" title="어디부터 쓸까요?"
@@ -545,7 +552,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
                 왼쪽 목록에서 노드나 인물을 누르거나, 이름 몇 글자로 바로 찾아 가세요.
               </EmptyState>)}
           {main === '읽기' && (parsed
-            ? <ReadView file={parsed} diagnostics={fileDiags} onLine={(l) => open(parsed.path, l, '쓰기')} onJump={jumpToNode} />
+            ? <ReadView file={parsed} diagnostics={fileDiags} onLine={(l) => open(parsed.path, l, '쓰기')} onJump={jumpToNode} notes={notesUi.readNotes} />
             : <EmptyState icon="book" title={buf ? '읽기 화면은 대사 파일만 보여 줍니다' : '읽을 대사 파일을 고르세요'}>
                 {buf ? `${buf.path} 는 .yarn 파일이 아닙니다. 왼쪽 '대사' 에서 파일을 고르세요.` : "왼쪽 '대사' 에서 파일이나 노드를 누르면 대본처럼 읽을 수 있습니다."}
               </EmptyState>)}
@@ -566,11 +573,13 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
           <Resizer side="right" width={checksW} onResize={setChecksW} />
           <aside className="checks panel" style={{ width: checksW }}>
             <div className="panel-head">
-              <span className="panel-title">점검</span>
-              {live && <span className="live-pill" title="저장하지 않은 편집으로 다시 점검한 결과">편집 기준</span>}
+              <RightTabs value={rightTab} onChange={setRightTab} openCount={notesUi.state.counts.열림} />
+              {rightTab === '점검' && live && <span className="live-pill" title="저장하지 않은 편집으로 다시 점검한 결과">편집 기준</span>}
               <span className="grow" />
               <button className="icon-btn tiny" onClick={() => setChecksOpen(false)} title="점검 패널 접기 (Ctrl+J)"><Icon name="x" size={13} /></button>
             </div>
+            {rightTab === '메모' && <NotesPanel state={notesUi.state} current={current} onJump={notesUi.jump} onOpenFile={(f, l) => open(f, l, '쓰기')} />}
+            {rightTab === '점검' && <>
             <div className="seg sm">
               {(['all', 'error', 'warning'] as const).map((f) => (
                 <button key={f} className={filter === f ? 'on' : ''} onClick={() => setFilter(f)}>
@@ -594,6 +603,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
               )}
               {diagnostics.length > 0 && shownDiags.length === 0 && <p className="list-empty">{SEVERITY[filter as 'error' | 'warning']}가 없습니다.</p>}
             </div>
+            </>}
           </aside>
         </>}
       </div>
@@ -603,7 +613,7 @@ function Workspace({ root, onClose }: { root: string; onClose: () => void }) {
         showCursor={main === '쓰기' && !!buf}
         dirty={isDirty} dirtyCount={dirtyPaths.size} saving={saving}
         counts={counts} live={!!live}
-        onCounts={(f) => { setFilter(f); setChecksOpen(true); }} />
+        onCounts={(f) => { setFilter(f); setChecksOpen(true); setRightTab('점검'); }} />
 
       {toast && <div className="toast" key={toast.id}><Icon name="check" size={14} />{toast.text}</div>}
 

@@ -2,20 +2,23 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { Diagnostic, Stmt, YarnFile } from '../../src/yarn/ast';
 import { speakerColor } from './util';
+import { ReadNoteButton, type ReadNotes } from './notes/ReadNoteButton';
 
 interface Props {
   file: YarnFile;
   diagnostics: Diagnostic[];
   onLine: (line: number) => void;
   onJump: (title: string) => void;
+  /** 줄 메모 표시·추가 (notes/) */
+  notes?: ReadNotes;
 }
 
-interface Ctx { byLine: Map<number, Diagnostic[]>; onLine: (n: number) => void; onJump: (t: string) => void }
+interface Ctx { byLine: Map<number, Diagnostic[]>; onLine: (n: number) => void; onJump: (t: string) => void; notes?: ReadNotes }
 
-export function ReadView({ file, diagnostics, onLine, onJump }: Props) {
+export function ReadView({ file, diagnostics, onLine, onJump, notes }: Props) {
   const byLine = new Map<number, Diagnostic[]>();
   for (const d of diagnostics) { const l = byLine.get(d.line) ?? []; l.push(d); byLine.set(d.line, l); }
-  const ctx: Ctx = { byLine, onLine, onJump };
+  const ctx: Ctx = { byLine, onLine, onJump, notes };
   return (
     <div className="read">
       <article className="read-page">
@@ -49,14 +52,15 @@ function Text({ text }: { text: string }) {
 }
 
 /** 화자 칸과 대사 칸이 있는 한 줄. 화자 칸을 비우면 지문·연출 줄이 된다. */
-function Row({ line, ds, who, className = '', onClick, children }: {
-  line: number; ds?: Diagnostic[]; who?: string; className?: string; onClick?: () => void; children: ReactNode;
+function Row({ line, ds, who, className = '', onClick, children, notes }: {
+  line: number; ds?: Diagnostic[]; who?: string; className?: string; onClick?: () => void; children: ReactNode; notes?: ReadNotes;
 }) {
   return (
     <div className={`r-row ${className}`} data-line={line} onClick={onClick}>
       <Mark ds={ds} />
       <span className="who" style={who ? { color: speakerColor(who) } : undefined}>{who}</span>
       <span className="say">{children}</span>
+      <ReadNoteButton line={line} notes={notes} />
     </div>
   );
 }
@@ -72,7 +76,7 @@ function Stmts({ stmts, ctx }: { stmts: Stmt[]; ctx: Ctx }) {
     switch (s.kind) {
       case 'line':
         out.push(
-          <Row key={i} line={s.line} ds={ds} who={s.speaker} className={s.speaker ? '' : 'narration'} onClick={() => onLine(s.line)}>
+          <Row key={i} line={s.line} ds={ds} notes={ctx.notes} who={s.speaker} className={s.speaker ? '' : 'narration'} onClick={() => onLine(s.line)}>
             <Text text={s.text} />
             {s.condition && <span className="cond">조건 {s.condition}</span>}
             {s.tags.filter((t) => !t.startsWith('line:')).map((t) => <span key={t} className="chip tag">#{t}</span>)}
@@ -98,6 +102,7 @@ function Stmts({ stmts, ctx }: { stmts: Stmt[]; ctx: Ctx }) {
                   {o.speaker && <span className="r-opt-who" style={{ color: speakerColor(o.speaker) }}>{o.speaker}</span>}
                   <span className="r-opt-text"><Text text={o.text} /></span>
                   {o.condition && <span className="cond">조건 {o.condition}</span>}
+                  <ReadNoteButton line={o.line} notes={ctx.notes} />
                 </div>
                 {o.body.length > 0 && <div className="r-branch"><Stmts stmts={o.body} ctx={ctx} /></div>}
               </div>
@@ -139,7 +144,7 @@ function Stmts({ stmts, ctx }: { stmts: Stmt[]; ctx: Ctx }) {
         break;
       case 'jump':
         out.push(
-          <Row key={i} line={s.line} ds={ds} className="r-jump">
+          <Row key={i} line={s.line} ds={ds} notes={ctx.notes} className="r-jump">
             <button className="jump-link" onClick={() => (s.target ? onJump(s.target) : onLine(s.line))}
               title={s.target ? `${s.target} 노드로` : '식으로 정한 노드'}>
               {s.detour ? '⤷ 다녀오기' : '→'} {s.target ?? `{${s.expression}}`}
@@ -148,16 +153,16 @@ function Stmts({ stmts, ctx }: { stmts: Stmt[]; ctx: Ctx }) {
         );
         break;
       case 'command':
-        out.push(<Row key={i} line={s.line} ds={ds} className="r-dir" onClick={() => onLine(s.line)}><span className="dir-name">{s.name}</span> {s.args}</Row>);
+        out.push(<Row key={i} line={s.line} ds={ds} notes={ctx.notes} className="r-dir" onClick={() => onLine(s.line)}><span className="dir-name">{s.name}</span> {s.args}</Row>);
         break;
       case 'set':
-        out.push(<Row key={i} line={s.line} ds={ds} className="r-dir var" onClick={() => onLine(s.line)}>값 <span className="expr">{s.variable}</span> {s.op} {s.expression}</Row>);
+        out.push(<Row key={i} line={s.line} ds={ds} notes={ctx.notes} className="r-dir var" onClick={() => onLine(s.line)}>값 <span className="expr">{s.variable}</span> {s.op} {s.expression}</Row>);
         break;
       case 'declare':
-        out.push(<Row key={i} line={s.line} ds={ds} className="r-dir var" onClick={() => onLine(s.line)}>변수 <span className="expr">{s.variable}</span> = {s.expression}</Row>);
+        out.push(<Row key={i} line={s.line} ds={ds} notes={ctx.notes} className="r-dir var" onClick={() => onLine(s.line)}>변수 <span className="expr">{s.variable}</span> = {s.expression}</Row>);
         break;
       case 'return':
-        out.push(<Row key={i} line={s.line} ds={ds} className="r-jump"><span className="jump-link static">↩ 돌아가기</span></Row>);
+        out.push(<Row key={i} line={s.line} ds={ds} notes={ctx.notes} className="r-jump"><span className="jump-link static">↩ 돌아가기</span></Row>);
         break;
       default:
         break;

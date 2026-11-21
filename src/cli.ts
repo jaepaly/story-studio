@@ -4,16 +4,17 @@
 //   판목록 | versions      저장한 판 목록
 //   기준판 | baseline <판> 기준판 정하기 (판 이름 생략 시 지금 기준판 보기)
 //   비교 | diff [판] [판]  기준판(또는 첫 판) 대비 바뀐 곳
+//   메모 | notes ...       줄 메모(수정 요청) 보기·답·반영 (src/notesCli.ts)
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { findProjectRoot, loadProject } from './project.js';
+import { findProjectRoot, loadConfig, loadProject } from './project.js';
 import { runChecks } from './checks.js';
 import { diffVersions, getBaseline, listVersions, saveVersion, setBaseline } from './versions.js';
 import type { Diagnostic } from './yarn/ast.js';
 
 const ALIAS: Record<string, string> = {
-  open: '열기', check: '점검', save: '판저장', versions: '판목록', baseline: '기준판', diff: '비교',
+  open: '열기', check: '점검', save: '판저장', versions: '판목록', baseline: '기준판', diff: '비교', notes: '메모',
 };
 
 async function main(argv: string[]): Promise<number> {
@@ -41,6 +42,10 @@ async function main(argv: string[]): Promise<number> {
   if (rest[0] && isDir(rest[0])) start = path.resolve(rest.shift()!);
   const root = findProjectRoot(start);
   if (!root) { console.error('story-studio.json 이 있는 프로젝트 폴더를 찾지 못했습니다.'); return 1; }
+  if (cmd === '메모') {
+    const { runNotesCommand } = await import('./notesCli.js');
+    return runNotesCommand(root, loadConfig(root), rest);
+  }
   const project = loadProject(root);
 
   switch (cmd) {
@@ -107,7 +112,9 @@ function usage() {
   판저장 [이름]     지금 원고를 새 판으로 저장
   판목록            저장한 판 목록 (* 가 기준판)
   기준판 [판]       기준판 정하기 / 보기
-  비교 [판] [판]    기준판 대비 바뀐 곳 (두 번째 판을 생략하면 지금 원고)`);
+  비교 [판] [판]    기준판 대비 바뀐 곳 (두 번째 판을 생략하면 지금 원고)
+  메모 [--모두]     열린 줄 메모(수정 요청) 보기
+  메모 답 <id> "글"   메모에 답 달기 · 메모 반영 <id> ["글"]  반영됨으로 바꾸기`);
 }
 
 main(process.argv.slice(2)).then((c) => { process.exitCode = c; });

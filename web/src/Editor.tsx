@@ -1,7 +1,7 @@
 // CodeMirror 편집기. Yarn 문법 색칠, 점검 결과 밑줄, Ctrl+S 저장.
 import { useEffect, useRef } from 'react';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
-import { EditorState, Compartment } from '@codemirror/state';
+import { EditorState, Compartment, type Extension } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { setDiagnostics, lintGutter, type Diagnostic as CmDiagnostic } from '@codemirror/lint';
@@ -108,14 +108,17 @@ export interface EditorProps {
   /** 바뀔 때마다 그 줄로 이동 */
   jump?: { line: number; nonce: number };
   docKey: string;
+  /** 바깥에서 붙이는 확장(줄 메모 표시 등). 바뀌면 다시 끼운다 */
+  extra?: Extension;
 }
 
-export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKey }: EditorProps) {
+export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKey, extra }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
   const cbs = useRef({ onChange, onSave });
   cbs.current = { onChange, onSave };
   const lang = useRef(new Compartment());
+  const extraSlot = useRef(new Compartment());
 
   useEffect(() => {
     const v = new EditorView({
@@ -130,6 +133,7 @@ export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKe
             indentWithTab, ...defaultKeymap, ...historyKeymap, ...searchKeymap,
           ]),
           lang.current.of(kind === 'yarn' ? [yarnLang, syntaxHighlighting(yarnStyle)] : []),
+          extraSlot.current.of(extra ?? []),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) cbs.current.onChange(u.state.doc.toString());
             if (u.docChanged || u.selectionSet) reportCursor(u.view);
@@ -164,6 +168,10 @@ export function Editor({ value, kind, diagnostics, onChange, onSave, jump, docKe
       });
     v.dispatch(setDiagnostics(v.state, ds));
   }, [diagnostics, value]);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: extraSlot.current.reconfigure(extra ?? []) });
+  }, [extra]);
 
   useEffect(() => {
     const v = view.current;

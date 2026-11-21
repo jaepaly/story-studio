@@ -25,6 +25,8 @@ export interface ProjectConfig {
   태그?: string[];
   /** 판(스냅숏) 보관 폴더 */
   판보관?: string;
+  /** 줄 메모(수정 요청) 파일. 프로젝트와 함께 커밋한다 */
+  메모?: string;
 }
 
 export interface Character {
@@ -70,6 +72,7 @@ export function loadConfig(root: string): ProjectConfig {
     게임변수: raw.게임변수,
     태그: raw.태그,
     판보관: raw.판보관 ?? '.story-studio/판',
+    메모: raw.메모 ?? '메모.md',
   };
 }
 

@@ -5,7 +5,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONFIG_NAME, loadProject } from './project.js';
+import { CONFIG_NAME, loadConfig, loadProject } from './project.js';
+import { applyNoteOp, NotesError, readNotes, type NoteOp } from './notesStore.js';
 import { hashText, summarize } from './summary.js';
 import { parseYarn } from './yarn/parse.js';
 import { diffVersions, getBaseline, listVersions, saveVersion, setBaseline } from './versions.js';
@@ -182,7 +183,25 @@ const routes: Record<string, Handler> = {
     if (!from) throw new HttpError(404, '저장한 판이 없습니다.');
     return diffVersions(p, from, q.get('to') || undefined);
   },
+
+  // ---- 줄 메모 (src/notesStore.ts) ----
+  'GET /api/notes': (q) => {
+    const root = projectRoot(q.get('root'));
+    return notesCall(() => readNotes(root, loadConfig(root)));
+  },
+  /** 동작 하나(add·status·reply·edit·delete)를 지금 디스크 내용에 얹는다. 같은 메모가 그사이 바뀌었으면 409 */
+  'POST /api/notes': (_q, b) => {
+    const root = projectRoot(b.root);
+    return notesCall(() => applyNoteOp(root, loadConfig(root), b as NoteOp));
+  },
 };
+
+function notesCall<T>(f: () => T): T {
+  try { return f(); } catch (e) {
+    if (e instanceof NotesError) throw new HttpError(e.status, e.message, e.detail);
+    throw e;
+  }
+}
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
