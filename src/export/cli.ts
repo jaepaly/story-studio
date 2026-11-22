@@ -1,7 +1,8 @@
 // 명령줄: story-studio 내보내기 [프로젝트 폴더] --형식 xlsx,docx,html,pdf [--파일 a.yarn,b.yarn] …
 
 import path from 'node:path';
-import type { Project } from '../project.js';
+import { loadProject, type Project } from '../project.js';
+import { assignProjectLineIds } from './lineIds.js';
 import { ExportError, exportFolder, findBrowser, renderExport, saveIntoProject, saveTo, buildModel, exportFileName, EXPORT_FORMATS, type ExportFormat, type ExportOptions } from './index.js';
 
 export const EXPORT_USAGE = `  내보내기 [옵션]    대사표(xlsx)·대본(html·docx·pdf) 만들기 (export)
@@ -9,11 +10,12 @@ export const EXPORT_USAGE = `  내보내기 [옵션]    대사표(xlsx)·대본(
       --파일 a.yarn,b.yarn        이 파일만        --노드 노드1,노드2   이 노드만
       --출력 폴더                 (기본: 프로젝트의 "내보내기" 폴더. 같은 이름이 있으면 _2 를 붙임)
       --주석  // 주석 넣기        --임시빼기  "(임시 …)" 줄 빼기
-      --쪽나눔 file|node|none     --표지없음  --태그  (#line: 등 태그 보이기)`;
+      --쪽나눔 file|node|none     --표지없음  --태그  (#line: 등 태그 보이기)
+      --줄ID  대사표: ID 없는 줄에 #line: 을 붙여 원고에 저장(한 번 붙은 ID 는 그대로)`;
 
 const FLAG_ALIAS: Record<string, string> = {
   '--format': '--형식', '--file': '--파일', '--files': '--파일', '--node': '--노드', '--nodes': '--노드', '--out': '--출력',
-  '--comments': '--주석', '--no-placeholders': '--임시빼기', '--page-break': '--쪽나눔', '--no-title': '--표지없음', '--tags': '--태그',
+  '--comments': '--주석', '--no-placeholders': '--임시빼기', '--page-break': '--쪽나눔', '--no-title': '--표지없음', '--tags': '--태그', '--line-ids': '--줄ID',
 };
 
 export function parseExportArgs(args: string[]): { formats: ExportFormat[]; opts: ExportOptions; out?: string } {
@@ -46,16 +48,23 @@ export function parseExportArgs(args: string[]): { formats: ExportFormat[]; opts
       }
       case '--표지없음': opts.titlePage = false; break;
       case '--태그': opts.showTags = true; break;
+      case '--줄ID': opts.lineIds = true; break;
       default: throw new ExportError(`모르는 옵션: ${raw}`);
     }
   }
   return { formats, opts, out };
 }
 
-export async function exportCommand(project: Project, args: string[]): Promise<number> {
+export async function exportCommand(projectIn: Project, args: string[]): Promise<number> {
+  let project = projectIn;
   let parsed;
   try { parsed = parseExportArgs(args); } catch (e) { console.error((e as Error).message); return 1; }
   const { formats, opts, out } = parsed;
+  if (opts.lineIds && formats.includes('xlsx')) {
+    const root = project.root;
+    const n = assignProjectLineIds(project.files.map((f) => f.path), opts.files, (rel) => path.resolve(root, rel));
+    if (n) { console.log(`줄 ID ${n}개를 원고에 붙여 저장했습니다.`); project = loadProject(root); }
+  }
   const model = buildModel(project, opts);
   if (!model.files.length) { console.error('고른 범위에 노드가 없습니다. --파일·--노드 를 확인하세요.'); return 1; }
   console.log(`${project.config.이름}: 파일 ${model.files.length}, 노드 ${model.files.reduce((s, f) => s + f.nodes.length, 0)}, 대사·선택지 ${model.rows.length}`);

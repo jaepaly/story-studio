@@ -6,6 +6,7 @@
 import type http from 'node:http';
 import path from 'node:path';
 import { loadProject } from '../project.js';
+import { assignProjectLineIds } from './lineIds.js';
 import { EXPORT_FORMATS, ExportError, exportFolder, findBrowser, runExport, saveIntoProject, type ExportFormat, type ExportInfo, type ExportOptions } from './index.js';
 
 interface Deps {
@@ -26,6 +27,7 @@ function cleanOptions(o: any): ExportOptions {
     titlePage: o?.titlePage !== false,
     pageBreak: ['node', 'file', 'none'].includes(o?.pageBreak) ? o.pageBreak : 'file',
     showTags: !!o?.showTags,
+    lineIds: !!o?.lineIds,
   };
 }
 
@@ -43,6 +45,13 @@ export function exportRoutes({ projectRoot, inside, HttpError }: Deps): Record<s
       const overrides: Record<string, string> = {};
       for (const [k, v] of Object.entries(b.overrides ?? {})) { inside(root, k); overrides[k] = String(v); }
       const opts = cleanOptions(b.options);
+      let idsAdded = 0;
+      if (opts.lineIds && format === 'xlsx') {
+        if (Object.keys(overrides).some((k) => k.endsWith('.yarn'))) {
+          throw new HttpError(409, '저장하지 않은 대사 파일이 있어 줄 ID 를 붙이지 않았습니다. 먼저 저장(Ctrl+S)하고 다시 내보내세요.');
+        }
+        idsAdded = assignProjectLineIds(loadProject(root).files.map((f) => f.path), opts.files, (rel) => inside(root, rel));
+      }
       let out;
       try {
         out = await runExport(loadProject(root, overrides), format, opts, overrides);
@@ -64,6 +73,7 @@ export function exportRoutes({ projectRoot, inside, HttpError }: Deps): Record<s
         'Content-Disposition': `attachment; filename="export.${format}"; filename*=UTF-8''${encodeURIComponent(out.filename)}`,
         'X-File-Name': encodeURIComponent(out.filename),
         ...(saved ? { 'X-Saved-Path': encodeURIComponent(path.relative(root, saved).split(path.sep).join('/')) } : {}),
+        'X-Line-Ids-Added': String(idsAdded),
         'Cache-Control': 'no-store',
       });
       res.end(out.buffer);

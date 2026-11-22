@@ -18,6 +18,8 @@ export interface ExportOptions {
   pageBreak?: 'node' | 'file' | 'none';
   /** 대본: #태그(줄 ID 등) 보이기 (기본 아니오) */
   showTags?: boolean;
+  /** 대사표: ID(#line:) 없는 대사·선택지 줄에 고정 ID 를 붙여 원고에 저장한 뒤 내보내기 */
+  lineIds?: boolean;
   /** 표지 날짜 (기본 오늘). ISO 문자열 */
   date?: string;
 }

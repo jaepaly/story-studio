@@ -115,7 +115,7 @@ describe('파일 만들기', () => {
     expect(wb.worksheets.map((w) => w.name)).toEqual(['대사표', '인물', '변수·명령']);
     const ws = wb.getWorksheet('대사표')!;
     const head = (ws.getRow(1).values as unknown[]).slice(1);
-    expect(head).toEqual(['번호', 'ID', '파일', '노드', '순서', '종류', '화자', '대사', '조건', '연출·명령', '다음', '태그', '비고', '원본 줄']);
+    expect(head).toEqual(['번호', 'ID', '파일', '노드', '순서', '종류', '화자', '대사', '글자 수', '조건', '연출·명령', '다음', '태그', '비고', '원본 줄', '검수 상태', '검수 의견']);
     expect(ws.rowCount).toBe(11);
     expect(ws.getCell('H2').value).toBe('어서 와. {$이름} 씨.');
     expect(ws.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });

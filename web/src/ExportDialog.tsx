@@ -14,7 +14,7 @@ const FORMATS: { id: ExportFormat; name: string; hint: string }[] = [
   { id: 'pdf', name: '대본 (pdf)', hint: 'Chrome·Edge 로 바로 만든 A4 PDF' },
 ];
 
-interface Saved { format: ExportFormat; name: string; saved?: string; error?: string }
+interface Saved { format: ExportFormat; name: string; saved?: string; error?: string; ids?: number }
 
 interface Props {
   root: string;
@@ -61,11 +61,15 @@ export function ExportDialog({ root, data, current, activeNode, overrides, onClo
     return () => window.removeEventListener('keydown', h);
   }, [onClose]);
 
+  // 줄 ID 붙이기: 대사표에만, 저장 안 한 대사 파일이 있으면 하지 않는다(원고 파일에 쓰기 때문)
+  const dirtyYarn = Object.keys(overrides).some((k) => k.endsWith('.yarn'));
+  const [lineIds, setLineIds] = usePersistent('ss.export.lineIds', true);
   const options: ExportOptions = useMemo(() => ({
     ...opt,
+    lineIds: lineIds && !dirtyYarn,
     files: scope === 'file' && currentYarn ? [currentYarn] : undefined,
     nodes: scope === 'nodes' ? [...picked] : undefined,
-  }), [opt, scope, currentYarn, picked]);
+  }), [opt, scope, currentYarn, picked, lineIds, dirtyYarn]);
 
   const scopeCount = useMemo(() => {
     if (scope === 'all') return data.nodes.length;
@@ -76,7 +80,7 @@ export function ExportDialog({ root, data, current, activeNode, overrides, onClo
   const usable = formats.filter((f) => f !== 'pdf' || info?.browser);
   const canRun = !busy && scopeCount > 0 && usable.length > 0;
 
-  async function request(format: ExportFormat, withSave: boolean): Promise<{ blob: Blob; name: string; saved?: string }> {
+  async function request(format: ExportFormat, withSave: boolean): Promise<{ blob: Blob; name: string; saved?: string; ids: number }> {
     const r = await fetch('/api/export', {
       method: 'POST',
       headers: { 'X-Story-Studio': '1', 'Content-Type': 'application/json' },
@@ -88,21 +92,22 @@ export function ExportDialog({ root, data, current, activeNode, overrides, onClo
     }
     const name = decodeURIComponent(r.headers.get('X-File-Name') ?? `export.${format}`);
     const saved = r.headers.get('X-Saved-Path');
-    return { blob: await r.blob(), name, saved: saved ? decodeURIComponent(saved) : undefined };
+    return { blob: await r.blob(), name, saved: saved ? decodeURIComponent(saved) : undefined, ids: Number(r.headers.get('X-Line-Ids-Added') ?? 0) };
   }
 
   async function run() {
     setBusy(true); setErr(''); setResults([]);
     const out: Saved[] = [];
-    for (const f of usable) {
+    // 대사표를 먼저 만들어 줄 ID 가 붙은 원고로 다른 형식도 만든다
+    for (const f of [...usable].sort((a, b) => Number(b === 'xlsx') - Number(a === 'xlsx'))) {
       try {
-        const { blob, name, saved } = await request(f, save);
+        const { blob, name, saved, ids } = await request(f, save);
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url; a.download = name;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 30_000);
-        out.push({ format: f, name, saved });
+        out.push({ format: f, name, saved, ids });
       } catch (e) {
         out.push({ format: f, name: '', error: (e as Error).message });
       }
@@ -183,6 +188,10 @@ export function ExportDialog({ root, data, current, activeNode, overrides, onClo
             <label><input type="checkbox" checked={opt.includePlaceholders} onChange={(e) => setOpt({ ...opt, includePlaceholders: e.target.checked })} />임시 줄 <small>"(임시 자리)"·TODO 가 든 줄. 넣으면 노란 바탕으로 칠함</small></label>
             <label><input type="checkbox" checked={opt.includeComments} onChange={(e) => setOpt({ ...opt, includeComments: e.target.checked })} />// 주석 <small>대본에는 회색 줄로, 대사표에는 비고 칸에</small></label>
             <label><input type="checkbox" checked={opt.showTags} onChange={(e) => setOpt({ ...opt, showTags: e.target.checked })} />대본에 #태그 보이기 <small>#line: 등. 대사표에는 늘 들어감</small></label>
+            <label title={dirtyYarn ? '저장하지 않은 대사 파일이 있어 지금은 붙이지 않습니다. 먼저 Ctrl+S' : undefined}>
+              <input type="checkbox" checked={lineIds && !dirtyYarn} disabled={dirtyYarn || !formats.includes('xlsx')} onChange={(e) => setLineIds(e.target.checked)} />
+              대사표 ID 고정 <small>{dirtyYarn ? '먼저 저장(Ctrl+S)해야 켤 수 있음' : 'ID 없는 줄에 #line: 을 붙여 원고에 저장. 줄을 옮기거나 고쳐도 ID 가 그대로라 검수 의견·번역이 같은 줄을 가리킴'}</small>
+            </label>
           </fieldset>
 
           <fieldset>
@@ -214,7 +223,7 @@ export function ExportDialog({ root, data, current, activeNode, overrides, onClo
             <ul className="ex-results">
               {results.map((r) => (
                 <li key={r.format} className={r.error ? 'bad' : 'ok'}>
-                  <b>{r.format}</b> {r.error ? r.error : <>{r.name} 내려받음{r.saved && <> · 프로젝트에 저장: <code>{r.saved}</code></>}</>}
+                  <b>{r.format}</b> {r.error ? r.error : <>{r.name} 내려받음{r.saved && <> · 프로젝트에 저장: <code>{r.saved}</code></>}{r.ids ? <> · 줄 ID {r.ids}개를 원고에 붙여 저장함</> : null}</>}
                 </li>
               ))}
             </ul>

@@ -21,13 +21,20 @@ export const TABLE_COLUMNS: Col[] = [
   { header: '종류', key: '종류', width: 8 },
   { header: '화자', key: '화자', width: 12 },
   { header: '대사', key: '대사', width: 52 },
+  { header: '글자 수', key: '글자수', width: 7 },
   { header: '조건', key: '조건', width: 24 },
   { header: '연출·명령', key: '연출', width: 26 },
   { header: '다음', key: '다음', width: 14 },
   { header: '태그', key: '태그', width: 16 },
   { header: '비고', key: '비고', width: 24 },
   { header: '원본 줄', key: '줄', width: 8 },
+  { header: '검수 상태', key: '검수상태', width: 11 },
+  { header: '검수 의견', key: '검수의견', width: 32 },
 ];
+
+/** 검수 상태 칸에서 고르는 값 */
+export const REVIEW_STATES = ['확인 전', '수정 요청', '확정'];
+const col = (key: string) => TABLE_COLUMNS.findIndex((c) => c.key === key) + 1;
 
 const thin = { style: 'thin' as const, color: { argb: `FF${BORDER_COLOR}` } };
 const BORDER = { top: thin, left: thin, bottom: thin, right: thin };
@@ -69,12 +76,25 @@ export async function buildXlsx(model: ExportModel): Promise<Buffer> {
     const r: TableRow = rows[i]!;
     const bg = r.임시 ? PLACEHOLDER_FILL : r.종류 === '선택지' ? OPTION_FILL : r.종류 === '무작위' ? RANDOM_FILL : undefined;
     if (bg) row.eachCell({ includeEmpty: true }, (c, n) => { if (n <= TABLE_COLUMNS.length) c.fill = fill(bg); });
-    for (const k of [1, 5, 14]) row.getCell(k).alignment = { vertical: 'top', horizontal: 'center' };
+    for (const k of ['번호', '순서', '글자수', '줄', '검수상태']) row.getCell(col(k)).alignment = { vertical: 'top', horizontal: 'center' };
     const sm = { name: FONT, size: 9, color: { argb: 'FF555555' } };
-    for (const k of [10, 12, 13]) row.getCell(k).font = sm;
-    row.getCell(7).font = { name: FONT, size: 10, bold: true };
+    for (const k of ['연출', '태그', '비고']) row.getCell(col(k)).font = sm;
+    row.getCell(col('화자')).font = { name: FONT, size: 10, bold: true };
+    // 검수 상태: 목록에서 고르기. 처음엔 '확인 전'
+    const st = row.getCell(col('검수상태'));
+    st.value = REVIEW_STATES[0]!;
+    st.dataValidation = { type: 'list', allowBlank: true, formulae: [`"${REVIEW_STATES.join(',')}"`] };
   });
   ws.views = [{ state: 'frozen', ySplit: 1, xSplit: 2 }];
+  // 상태에 따라 칸 색(수정 요청: 빨강 기운, 확정: 초록 기운)
+  if (rows.length) {
+    const L = String.fromCharCode(64 + col('검수상태'));
+    const ref = `${L}2:${L}${rows.length + 1}`;
+    ws.addConditionalFormatting({ ref, rules: [
+      { type: 'containsText', operator: 'containsText', text: '수정 요청', priority: 1, style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFADBD8' } } } },
+      { type: 'containsText', operator: 'containsText', text: '확정', priority: 2, style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFDFF2E1' } } } },
+    ] });
+  }
 
   const chars = model.characters.map((c) => ({
     이름: c.이름, 별칭: c.별칭.join(', '), 설명: c.설명, 대사수: c.대사수, 카드: c.카드 ? c.파일 : '(카드 없음)',

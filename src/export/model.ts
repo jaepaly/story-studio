@@ -65,6 +65,8 @@ export interface TableRow {
   종류: '대사' | '선택지' | '무작위';
   화자: string;
   대사: string;
+  /** 대사 글자 수(공백 포함, {$변수} 는 쓴 그대로 셈) */
+  글자수: number;
   조건: string;
   연출: string;
   다음: string;
@@ -300,6 +302,7 @@ export function buildRows(files: ScriptFile[]): TableRow[] {
             종류: it.type,
             화자: it.type === '선택지' ? (it.speaker ? `${it.speaker} (선택)` : '(선택)') : it.speaker ?? '',
             대사: it.type === '대사' ? it.text : `${circled(it.index ?? 1)} ${it.text}`,
+            글자수: [...it.text].length,
             조건: conds.join(' 그리고 '),
             연출: before.join('\n'),
             다음: '',
